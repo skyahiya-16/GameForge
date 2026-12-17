@@ -1,0 +1,45 @@
+{% load static %}
+<!DOCTYPE html>
+<html>
+<head>
+  <title>{% block title %}GameForge 3D Studio{% endblock %}</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="{% static 'css/style.css' %}">
+</head>
+<body>
+
+  <nav class="nav">
+    <div class="brand">
+      <span class="brand-badge"></span>
+      <span>PlayCraft - 3D</span>
+      <span class="chip">ULTRA</span>
+    </div>
+    <div class="links">
+      {% if user.is_authenticated %}
+        <a href="{% url 'dashboard' %}">Dashboard</a>
+        <a href="{% url 'logout' %}">Logout</a>
+      {% else %}
+        <a href="{% url 'login' %}">Login</a>
+      {% endif %}
+    </div>
+  </nav>
+
+  <main class="container">
+    {% for message in messages %}
+      <div class="msg {{ message.tags }}">{{ message }}</div>
+    {% endfor %}
+    {% block content %}{% endblock %}
+  </main>
+
+<script>
+  window.gfToast = function(title, desc, type="success"){
+    const t = document.createElement("div");
+    t.className = "toast " + type;
+    t.innerHTML = `<div class="t-title">${title}</div><div class="t-desc">${desc||""}</div>`;
+    document.body.appendChild(t);
+    setTimeout(()=>t.remove(), 2800);
+  }
+</script>
+
+</body>
+</html>

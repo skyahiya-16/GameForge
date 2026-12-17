@@ -1,0 +1,43 @@
+{% load static %}
+<!DOCTYPE html>
+<html>
+<head>
+<title>Play 3D</title>
+
+<script src="https://cdn.babylonjs.com/babylon.js"></script>
+<script src="https://cdn.babylonjs.com/gui/babylon.gui.min.js"></script>
+<script src="https://cdn.babylonjs.com/loaders/babylonjs.loaders.min.js"></script>
+
+<style>
+html,body{
+ margin:0;
+ width:100%;
+ height:100%;
+ overflow:hidden;
+ background:black;
+}
+#renderCanvas{
+ width:100%;
+ height:100%;
+ touch-action:none;
+ display:block;
+}
+</style>
+</head>
+
+<body>
+
+<canvas id="renderCanvas"></canvas>
+
+{{ scene.scene_data|json_script:"scene-data" }}
+
+<script>
+window.SCENE_DATA = JSON.parse(
+  document.getElementById("scene-data").textContent
+);
+</script>
+
+<script src="{% static 'js/runner3d.js' %}"></script>
+
+</body>
+</html>

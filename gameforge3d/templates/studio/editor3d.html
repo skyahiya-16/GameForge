@@ -1,0 +1,358 @@
+{% load static %}
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>GameForge 3D Editor</title>
+
+<script src="https://cdn.babylonjs.com/babylon.js"></script>
+<script src="https://cdn.babylonjs.com/loaders/babylonjs.loaders.min.js"></script>
+
+<style>
+body{
+ margin:0;
+ background:#0b1020;
+ color:white;
+ font-family:Inter,Arial;
+ overflow:hidden;
+}
+
+/* ===== TOP BAR ===== */
+
+.topbar{
+ height:60px;
+ background:linear-gradient(90deg,#060e25,#08193c);
+ display:flex;
+ justify-content:space-between;
+ align-items:center;
+ padding:0 18px;
+ box-shadow:0 2px 10px rgba(0,0,0,.4);
+}
+
+.topbar small{opacity:.6}
+
+.top-actions{
+ display:flex;
+ gap:10px;
+}
+
+.action-btn{
+ background:#141f45;
+ border:none;
+ color:white;
+ padding:8px 14px;
+ border-radius:12px;
+ cursor:pointer;
+}
+
+.action-btn.primary{background:#1d6bff}
+.action-btn.play{background:#00d0ff;color:#001}
+
+/* ===== LAYOUT ===== */
+
+.layout{
+ display:flex;
+ height:calc(100vh - 60px);
+}
+
+/* ===== PANELS ===== */
+
+.panel{
+ width:300px;
+ background:linear-gradient(180deg,#0c1430,#070e22);
+ padding:14px;
+ overflow:auto;
+}
+
+.panel.right{
+ border-left:1px solid rgba(255,255,255,.08);
+}
+
+.canvas-wrap{
+ flex:1;
+ background:#2b2f40;
+ display:flex;
+ justify-content:center;
+ align-items:center;
+}
+
+#renderCanvas{
+ width:100%;
+ height:100%;
+}
+
+/* ===== LEFT ===== */
+
+.section-title{
+ font-weight:700;
+ margin:6px 0 10px;
+ opacity:.9;
+}
+
+.tool{
+ background:#141f45;
+ padding:12px;
+ border-radius:14px;
+ margin-bottom:8px;
+ cursor:pointer;
+ display:flex;
+ align-items:center;
+ gap:8px;
+}
+
+.tool:hover{background:#1f2d6b}
+
+.input{
+ width:100%;
+ padding:10px;
+ border-radius:12px;
+ background:#060b1c;
+ color:white;
+ border:1px solid rgba(255,255,255,.12);
+ margin-bottom:10px;
+}
+
+.tip{
+ font-size:12px;
+ opacity:.6;
+ margin-top:6px;
+}
+
+/* ===== RIGHT ===== */
+
+.search{
+ width:100%;
+ padding:10px;
+ border-radius:14px;
+ background:#060b1c;
+ border:1px solid rgba(255,255,255,.12);
+ color:white;
+}
+
+.item{
+ background:#111b3c;
+ padding:12px;
+ border-radius:14px;
+ margin-bottom:8px;
+ cursor:pointer;
+}
+
+.item:hover{background:#1c2a6b}
+.item.active{background:#1d6bff}
+
+.sub{
+ font-size:12px;
+ opacity:.6;
+}
+
+.btn{
+ background:#1d6bff;
+ border:none;
+ padding:8px 14px;
+ border-radius:12px;
+ color:white;
+ cursor:pointer;
+}
+
+.btn.red{background:#ff385c}
+
+.field{
+ width:100%;
+ padding:9px;
+ border-radius:12px;
+ background:#060b1c;
+ border:1px solid rgba(255,255,255,.12);
+ color:white;
+ margin-bottom:8px;
+}
+
+.sep{
+ height:1px;
+ background:rgba(255,255,255,.08);
+ margin:14px 0;
+}
+
+/* ===== COLOR PICKER ===== */
+
+#colorPicker{
+  width:100%;
+  height:42px;
+  padding:4px;
+  border-radius:14px;
+  border:1px solid rgba(255,255,255,0.15);
+  background:#060b1c;
+  cursor:pointer;
+  box-shadow:
+    inset 0 0 6px rgba(0,0,0,.6),
+    0 0 6px rgba(29,107,255,.15);
+}
+
+/* remove default ugly border in chrome */
+#colorPicker::-webkit-color-swatch-wrapper{
+  padding:4px;
+  border-radius:12px;
+}
+
+#colorPicker::-webkit-color-swatch{
+  border:none;
+  border-radius:10px;
+}
+
+/* Apply color button glow */
+
+.btn{
+  transition:.2s ease;
+}
+
+.btn:hover{
+  transform:translateY(-1px);
+  box-shadow:0 6px 18px rgba(29,107,255,.35);
+}
+</style>
+
+</head>
+
+<body>
+
+<!-- TOP BAR (same) -->
+
+<div class="topbar">
+  <div>
+    <b>{{ scene.project.title }} → {{ scene.name }}</b><br>
+    <small>GameForge Studio • 3D No-Code Editor • Gizmo W/E/R</small>
+  </div>
+
+  <div class="top-actions">
+    <button class="action-btn">W-Forward</button>
+    <button class="action-btn">S-Backward</button>
+    <button class="action-btn">A-Left</button>
+    <button class="action-btn">D-Right</button>
+    <button class="action-btn primary" onclick="GF.save()">💾 Save</button>
+    <a class="action-btn play" href="{% url 'play3d' scene.id %}">▶ Play</a>
+  </div>
+</div>
+
+<div class="layout">
+
+<!-- LEFT PANEL (same) -->
+<div class="panel">
+  <div class="section-title">🧩 Object Library</div>
+
+  <input id="objectNameInput" class="input" placeholder="Enter object name (optional)">
+
+  <div class="tool" onclick="GF.addPrimitive('box')">⬛ Box</div>
+  <div class="tool" onclick="GF.addPrimitive('sphere')">⚪ Sphere</div>
+  <div class="tool" onclick="GF.addPrimitive('cylinder')">🧱 Cylinder</div>
+  <div class="tool" onclick="GF.addPrimitive('ground')">🌍 Ground</div>
+
+  <div class="sep"></div>
+
+  <div class="section-title">📦 GLB Models</div>
+
+  <select id="assetModel" class="input">
+  {% for a in assets %}
+    <option value="{{ a.file }}">{{ a.file }}</option>
+  {% endfor %}
+  </select>
+
+  <button class="btn" onclick="GF.addModel()">＋ Add Model</button>
+</div>
+
+<!-- CENTER -->
+<div class="canvas-wrap">
+  <canvas id="renderCanvas"></canvas>
+</div>
+
+<!-- RIGHT -->
+<div class="panel right">
+
+<div class="section-title">🌲 Hierarchy</div>
+<input class="search" placeholder="Search entities...">
+<div id="hierarchyBox" style="margin-top:10px;"></div>
+
+<div class="sep"></div>
+
+<div class="section-title">🎯 Selected</div>
+<div id="selectedInfo" class="sub">None</div>
+
+<div style="margin-top:10px;display:flex;gap:8px;">
+  <button class="btn" onclick="GF.duplicate()">Duplicate</button>
+  <button class="btn red" onclick="GF.deleteSelected()">Delete</button>
+</div>
+
+<div class="sep"></div>
+
+<div class="section-title">⚙ Inspector</div>
+
+<b>Position</b>
+<input id="px" class="field">
+<input id="py" class="field">
+<input id="pz" class="field">
+
+<b>Rotation</b>
+<input id="rx" class="field">
+<input id="ry" class="field">
+<input id="rz" class="field">
+
+<b>Scale</b>
+<input id="sx" class="field">
+<input id="sy" class="field">
+<input id="sz" class="field">
+
+<button class="btn" onclick="GF.applyTransform()">Apply</button><br>
+<br>
+
+<b>🎨 Color</b>
+
+<input 
+  type="color" 
+  id="colorPicker" 
+  class="field" 
+  value="#ffffff"
+>
+
+<button class="btn" onclick="GF.applyColor()">
+  Apply Color
+</button>
+
+<div class="sep"></div>
+
+
+
+<!-- ================= COMPONENTS UPDATED ================= -->
+
+<div class="section-title">🧩 Components</div>
+
+<div id="componentBox">
+
+  <div class="item">PlayerController</div>
+  <div class="item">Health</div>
+  <div class="item">Collectible</div>
+  <div class="item">DamageZone</div>
+  <div class="item">Goal</div>
+  <div class="item">Teleport</div>
+  <div class="item">EnemyAI</div>
+  <div class="item">MovingPlatform</div>
+  <div class="item">Checkpoint</div>
+  <div class="item">Door</div>
+  <div class="item">KeyItem</div>
+  <div class="item">StaticCollider</div>
+  <div class="item">Renderer</div>
+
+</div>
+
+<!-- ===================================================== -->
+
+</div>
+
+</div>
+
+<script>
+window.SCENE_ID={{ scene.id }};
+window.SCENE_DATA={{ scene.scene_data|default:"{}"|safe }};
+</script>
+
+<script src="{% static 'js/editor3d.js' %}"></script>
+
+</body>
+</html>

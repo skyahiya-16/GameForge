@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+{% block content %}
+
+<div class="card">
+  <h2>{{ project.title }}</h2>
+  <div class="muted">{{ project.description }}</div>
+
+  <div class="sep"></div>
+
+  <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;">
+    <span class="chip">Template: {{ project.get_project_type_display }}</span>
+    {% if project.is_published %}
+      <span class="chip">🌐 Published</span>
+    {% else %}
+      <span class="chip">🛠 Draft</span>
+    {% endif %}
+  </div>
+
+  <div style="margin-top:14px;display:flex;gap:12px;flex-wrap:wrap;">
+    <form method="POST" action="{% url 'toggle_publish' project.id %}">
+      {% csrf_token %}
+      <button class="btn" type="submit">
+        {% if project.is_published %}Unpublish{% else %}Publish{% endif %}
+      </button>
+    </form>
+
+    <a class="btn" style="background:#ff385c;" 
+       href="{% url 'delete_project' project.id %}">
+      🗑 Delete Project
+    </a>
+
+    {% if project.is_published %}
+      <a class="btn cyan" 
+         href="{% url 'play_public' project.slug %}" 
+         target="_blank">
+        Public Play Link
+      </a>
+    {% endif %}
+  </div>
+</div>
+
+<div class="grid">
+
+  <!-- UPLOAD ASSET -->
+
+  <div class="card">
+    <h3>📦 Upload 3D Asset</h3>
+
+    <form method="POST" enctype="multipart/form-data"
+          action="{% url 'upload_asset' project.id %}"
+          style="margin-top:10px;">
+
+      {% csrf_token %}
+
+      <label>Asset type</label>
+      <select class="input" name="asset_type">
+        <option value="model_glb">3D Model (.glb)</option>
+        <option value="texture">Texture</option>
+      </select>
+
+      <label>File</label>
+      <input class="input" type="file" name="file" required>
+
+      <div style="margin-top:12px;">
+        <button class="btn">Upload</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- ASSETS LIST -->
+
+  <div class="card">
+    <h3>🧾 Assets</h3>
+
+    {% if assets %}
+      <div style="display:flex;flex-direction:column;gap:12px;margin-top:12px;">
+
+        {% for a in assets %}
+        <div style="
+          padding:12px;
+          border-radius:16px;
+          border:1px solid rgba(255,255,255,.08);
+          background:rgba(255,255,255,.06);
+          display:flex;
+          justify-content:space-between;
+          align-items:center;
+          gap:12px;
+        ">
+
+          <div>
+            <b>{{ a.name }}</b>
+            <div class="small">{{ a.get_asset_type_display }}</div>
+          </div>
+
+          <!-- DELETE BUTTON -->
+
+          <a class="btn"
+             style="background:#ff385c;padding:6px 12px;font-size:13px;"
+             href="{% url 'delete_asset' a.id %}">
+             Delete
+          </a>
+
+        </div>
+        {% endfor %}
+
+      </div>
+    {% else %}
+      <p class="muted">No assets uploaded.</p>
+    {% endif %}
+  </div>
+
+</div>
+
+<h3 style="margin-top:18px;">Scenes</h3>
+
+<div class="grid">
+  {% for s in scenes %}
+    <div class="card">
+      <h2 style="font-size:18px;">{{ s.name }}</h2>
+      <div class="small">Canvas: {{ s.width }} × {{ s.height }}</div>
+
+      <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;">
+        <a class="btn" href="{% url 'editor3d' s.id %}">
+          Edit 3D
+        </a>
+
+        <a class="btn cyan" 
+           href="{% url 'play3d' s.id %}" 
+           target="_blank">
+          Play
+        </a>
+      </div>
+    </div>
+  {% endfor %}
+</div>
+
+{% endblock %}

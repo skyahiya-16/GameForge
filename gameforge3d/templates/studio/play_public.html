@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card">
+  <h2>Public Play: {{ project.title }}</h2>
+  <div class="muted">Published game</div>
+
+  <div style="margin-top:14px;">
+    <a class="btn cyan" href="{% url 'play3d' scene.id %}" target="_blank">▶ Play 3D</a>
+  </div>
+</div>
+{% endblock %}

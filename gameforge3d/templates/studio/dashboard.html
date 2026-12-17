@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block content %}
+<div style="display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;">
+  <div>
+    <h1>🚀 Your 3D Projects</h1>
+    <div class="muted">Create, edit & publish 3D games with no-code tools.</div>
+  </div>
+  <a class="btn cyan" href="{% url 'create_project' %}">➕ New Project</a>
+</div>
+
+<div class="grid" style="margin-top:18px;">
+  {% for p in projects %}
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;gap:12px;">
+      <div>
+        <h2 style="margin-bottom:4px;">{{ p.title }}</h2>
+        <div class="small">{{ p.get_project_type_display }}</div>
+      </div>
+      {% if p.is_published %}
+        <span class="chip">🌐 Published</span>
+      {% else %}
+        <span class="chip">🛠 Draft</span>
+      {% endif %}
+    </div>
+
+    <div class="sep"></div>
+
+    <div class="muted">{{ p.description|default:"No description" }}</div>
+
+    <div style="margin-top:16px;display:flex;gap:10px;flex-wrap:wrap;">
+      <a class="btn" href="{% url 'project_detail' p.id %}">Open Studio</a>
+      {% if p.is_published %}
+        <a class="btn cyan" href="{% url 'play_public' p.slug %}" target="_blank">Public Play</a>
+      {% endif %}
+    </div>
+  </div>
+  {% empty %}
+  <div class="card">
+    <h2>No Projects</h2>
+    <p class="muted">Create your first 3D game.</p>
+  </div>
+  {% endfor %}
+</div>
+{% endblock %}
