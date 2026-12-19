@@ -1,8 +1,10 @@
 const GF = {};
 window.GF = GF;
 
-const data = window.SCENE_DATA || {};
-if (!data.entities) data.entities = [];
+const rawSceneData = window.SCENE_DATA;
+const data = (rawSceneData && typeof rawSceneData === "object") ? rawSceneData : {};
+if (!Array.isArray(data.entities)) data.entities = [];
+if (!data.settings || typeof data.settings !== "object") data.settings = {};
 
 const canvas = document.getElementById("renderCanvas");
 const engine = new BABYLON.Engine(canvas, true);
@@ -55,12 +57,14 @@ function uid() {
 
 function rebuild() {
 
+  gizmo.attachToMesh(null);
   scene.meshes.slice().forEach(m => m.dispose());
   scene.transformNodes.slice().forEach(n => n.dispose());
 
   data.entities.forEach(e => {
     if (e.type === "primitive") buildPrimitive(e);
-    if (e.type === "model") buildModel(e);
+    else if (e.type === "model") buildModel(e);
+    else if (e.type === "player") buildPlayer(e);
   });
 
   renderHierarchy();
@@ -108,6 +112,37 @@ function buildPrimitive(e) {
   );
 }
 
+/* ================= PLAYER ================= */
+
+function buildPlayer(e) {
+  const m = typeof BABYLON.MeshBuilder.CreateCapsule === "function"
+    ? BABYLON.MeshBuilder.CreateCapsule(e.id, { radius: 0.45, height: 1.8 }, scene)
+    : BABYLON.MeshBuilder.CreateBox(e.id, { width: 0.9, height: 1.8, depth: 0.9 }, scene);
+
+  m.id = e.id;
+
+  const pos = Array.isArray(e.pos) ? e.pos : [0, 1, 0];
+  const rot = Array.isArray(e.rot) ? e.rot : [0, 0, 0];
+  const scale = Array.isArray(e.scale) ? e.scale : [1, 1, 1];
+
+  m.position.set(Number(pos[0]) || 0, Number(pos[1]) || 0, Number(pos[2]) || 0);
+  m.rotation.set(Number(rot[0]) || 0, Number(rot[1]) || 0, Number(rot[2]) || 0);
+  m.scaling.set(Number(scale[0]) || 1, Number(scale[1]) || 1, Number(scale[2]) || 1);
+
+  const color = (e.material && e.material.color) ? e.material.color : "#00d0ff";
+  const mat = new BABYLON.StandardMaterial("mat_" + e.id, scene);
+  mat.diffuseColor = BABYLON.Color3.FromHexString(color);
+  m.material = mat;
+
+  m.actionManager = new BABYLON.ActionManager(scene);
+  m.actionManager.registerAction(
+    new BABYLON.ExecuteCodeAction(
+      BABYLON.ActionManager.OnPickTrigger,
+      () => select(e.id)
+    )
+  );
+}
+
 /* ================= MODELS ================= */
 
 async function buildModel(e) {
@@ -138,12 +173,18 @@ async function buildModel(e) {
 
 function select(id) {
 
-  selected = data.entities.find(e => e.id === id);
+  selected = data.entities.find(e => e.id === id) || null;
+  if (!selected) return;
+
+  if (!Array.isArray(selected.components)) selected.components = [];
+  if (!Array.isArray(selected.pos)) selected.pos = [0, 0, 0];
+  if (!Array.isArray(selected.rot)) selected.rot = [0, 0, 0];
+  if (!Array.isArray(selected.scale)) selected.scale = [1, 1, 1];
 
   const node = scene.getNodeById(id);
-  gizmo.attachToMesh(node);
+  gizmo.attachToMesh(node || null);
 
-  document.getElementById("selectedInfo").innerText = selected.name;
+  document.getElementById("selectedInfo").textContent = selected.name || selected.id;
 
   fillInspector();
   renderHierarchy();
@@ -179,12 +220,14 @@ GF.applyTransform = function () {
 
   if (!selected) return;
 
-  selected.pos = [+px.value, +py.value, +pz.value];
-  selected.rot = [+rx.value, +ry.value, +rz.value];
-  selected.scale = [+sx.value, +sy.value, +sz.value];
+  selected.pos = [+px.value || 0, +py.value || 0, +pz.value || 0];
+  selected.rot = [+rx.value || 0, +ry.value || 0, +rz.value || 0];
+  selected.scale = [+sx.value || 1, +sy.value || 1, +sz.value || 1];
 
   const node = scene.getNodeById(selected.id);
+  if (!node) return;
 
+  node.rotationQuaternion = null;
   node.position.set(...selected.pos);
   node.rotation.set(...selected.rot);
   node.scaling.set(...selected.scale);
@@ -204,10 +247,15 @@ function renderHierarchy() {
 
     d.className = "item" + (selected === e ? " active" : "");
 
-    d.innerHTML = `
-      ${e.name}
-      <div class="sub">${e.type}</div>
-    `;
+    const nameEl = document.createElement("div");
+    nameEl.textContent = e.name || e.id || "Unnamed";
+
+    const subEl = document.createElement("div");
+    subEl.className = "sub";
+    subEl.textContent = e.type || "entity";
+
+    d.appendChild(nameEl);
+    d.appendChild(subEl);
 
     d.onclick = () => select(e.id);
 
@@ -238,10 +286,15 @@ function renderComponents() {
 
     if (active) d.style.background = "#1d6bff";
 
-    d.innerHTML = `
-      ${c}
-      <div class="sub">${active ? "Added" : "Click to add"}</div>
-    `;
+    const nameEl = document.createElement("div");
+    nameEl.textContent = c;
+
+    const subEl = document.createElement("div");
+    subEl.className = "sub";
+    subEl.textContent = active ? "Added" : "Click to add";
+
+    d.appendChild(nameEl);
+    d.appendChild(subEl);
 
     d.onclick = () => toggleComponent(c);
 
@@ -374,15 +427,39 @@ GF.duplicate = function () {
 
 /* ================= SAVE ================= */
 
+function getCsrfToken() {
+  if (window.CSRF_TOKEN) return window.CSRF_TOKEN;
+  const meta = document.querySelector('meta[name="csrf-token"]');
+  if (meta && meta.content) return meta.content;
+  const match = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
+  return match ? decodeURIComponent(match[1]) : "";
+}
+
 GF.save = async function () {
+  try {
+    const res = await fetch(`/scene/${window.SCENE_ID}/save/`, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRFToken": getCsrfToken()
+      },
+      body: JSON.stringify(data)
+    });
 
-  await fetch(`/scene/${window.SCENE_ID}/save/`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(data)
-  });
+    const contentType = res.headers.get("content-type") || "";
+    const payload = contentType.includes("application/json") ? await res.json() : null;
 
-  alert("Saved ✅");
+    if (!res.ok || !payload || payload.status !== "success") {
+      const errMsg = (payload && payload.error) ? payload.error : `HTTP ${res.status}`;
+      alert(`Save failed: ${errMsg}`);
+      return;
+    }
+
+    alert("Saved ✅");
+  } catch (err) {
+    alert(`Save failed: ${err.message}`);
+  }
 };
 
 

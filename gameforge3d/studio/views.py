@@ -1,17 +1,36 @@
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
-from django.views.decorators.csrf import csrf_exempt
-from django.http import JsonResponse
+from django.contrib.auth.views import redirect_to_login
+from django.views.decorators.http import require_POST
+from django.http import Http404, JsonResponse
 import json
+import os
+from pathlib import Path
 
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.models import User
 from django.contrib import messages
+from PIL import Image, UnidentifiedImageError
 
-from .models import GameProject, GameScene, Asset, PROJECT_TYPES
+from .models import GameProject, GameScene, Asset, PROJECT_TYPES, ASSET_TYPES
 from .template_3d_engine import get_3d_template
-import os
-from django.conf import settings
+
+MAX_GLB_SIZE_BYTES = 50 * 1024 * 1024
+MAX_TEXTURE_SIZE_BYTES = 10 * 1024 * 1024
+ALLOWED_GLB_CONTENT_TYPES = {
+    "",
+    "model/gltf-binary",
+    "application/octet-stream",
+    "application/x-glb",
+}
+ALLOWED_TEXTURE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
+ALLOWED_TEXTURE_CONTENT_TYPES = {
+    "",
+    "image/png",
+    "image/jpeg",
+    "image/webp",
+}
+ALLOWED_ASSET_TYPES = {choice[0] for choice in ASSET_TYPES}
 
 
 # -------------------------
@@ -131,9 +150,52 @@ def upload_asset(request, project_id):
             messages.error(request, "No file selected")
             return redirect("project_detail", pk=project.id)
 
+        if asset_type not in ALLOWED_ASSET_TYPES:
+            messages.error(request, "Invalid asset type.")
+            return redirect("project_detail", pk=project.id)
+
+        clean_name = os.path.basename(f.name)
+        ext = Path(clean_name).suffix.lower()
+        content_type = (getattr(f, "content_type", "") or "").split(";")[0].strip().lower()
+
+        if asset_type == "model_glb":
+            if ext != ".glb":
+                messages.error(request, "Invalid file extension. Only .glb models are allowed.")
+                return redirect("project_detail", pk=project.id)
+            if f.size > MAX_GLB_SIZE_BYTES:
+                messages.error(request, "3D model file exceeds the 50 MB limit.")
+                return redirect("project_detail", pk=project.id)
+            if content_type not in ALLOWED_GLB_CONTENT_TYPES:
+                messages.error(request, "Unsupported content type for a .glb 3D model.")
+                return redirect("project_detail", pk=project.id)
+            header = f.read(4)
+            f.seek(0)
+            if header != b"glTF":
+                messages.error(request, "Invalid .glb file header.")
+                return redirect("project_detail", pk=project.id)
+
+        elif asset_type == "texture":
+            if ext not in ALLOWED_TEXTURE_EXTENSIONS:
+                messages.error(request, "Invalid texture extension. Allowed: .png, .jpg, .jpeg, .webp.")
+                return redirect("project_detail", pk=project.id)
+            if f.size > MAX_TEXTURE_SIZE_BYTES:
+                messages.error(request, "Texture file exceeds the 10 MB limit.")
+                return redirect("project_detail", pk=project.id)
+            if content_type not in ALLOWED_TEXTURE_CONTENT_TYPES:
+                messages.error(request, "Unsupported content type for a texture image.")
+                return redirect("project_detail", pk=project.id)
+            try:
+                with Image.open(f) as img:
+                    img.verify()
+            except (UnidentifiedImageError, OSError, ValueError):
+                messages.error(request, "Uploaded file is not a valid image.")
+                return redirect("project_detail", pk=project.id)
+            finally:
+                f.seek(0)
+
         Asset.objects.create(
             project=project,
-            name=f.name,
+            name=clean_name[:150],
             file=f,
             asset_type=asset_type
         )
@@ -142,8 +204,8 @@ def upload_asset(request, project_id):
     return redirect("project_detail", pk=project.id)
 
 
-
 @login_required
+@require_POST
 def delete_asset(request, asset_id):
 
     asset = get_object_or_404(
@@ -158,7 +220,7 @@ def delete_asset(request, asset_id):
     try:
         if asset.file and os.path.isfile(asset.file.path):
             os.remove(asset.file.path)
-    except:
+    except OSError:
         pass
 
     asset.delete()
@@ -168,8 +230,8 @@ def delete_asset(request, asset_id):
     return redirect("project_detail", pk=project_id)
 
 
-
 @login_required
+@require_POST
 def toggle_publish(request, project_id):
     project = get_object_or_404(GameProject, id=project_id, owner=request.user)
 
@@ -191,48 +253,50 @@ def toggle_publish(request, project_id):
 def editor3d(request, scene_id):
     scene = get_object_or_404(GameScene, id=scene_id, project__owner=request.user)
     assets = scene.project.assets.all().order_by("-id")
-    
-    for asset in assets:
-        print(f"Asset: {asset.name} → URL: {asset.file.url}")
-    
     return render(request, "studio/editor3d.html", {"scene": scene, "assets": assets})
 
 
-@csrf_exempt
 @login_required
+@require_POST
 def save_scene(request, scene_id):
     scene = get_object_or_404(GameScene, id=scene_id, project__owner=request.user)
 
-    if request.method == "POST":
-        try:
-            payload = json.loads(request.body.decode("utf-8"))
-            # safe defaults
-            if "entities" not in payload:
-                payload["entities"] = []
-            if "settings" not in payload:
-                payload["settings"] = {}
+    try:
+        payload = json.loads(request.body.decode("utf-8"))
+        if not isinstance(payload, dict):
+            return JsonResponse({"status": "failed", "error": "Scene payload must be a JSON object."}, status=400)
 
-            scene.scene_data = payload
-            scene.save()
-            return JsonResponse({"status": "success"})
-        except Exception as e:
-            return JsonResponse({"status": "failed", "error": str(e)}, status=400)
+        entities = payload.get("entities", [])
+        scene_settings = payload.get("settings", {})
+        if not isinstance(entities, list) or not isinstance(scene_settings, dict):
+            return JsonResponse({"status": "failed", "error": "Invalid entities or settings format."}, status=400)
 
-    return JsonResponse({"status": "failed"}, status=400)
+        payload["entities"] = entities
+        payload["settings"] = scene_settings
+
+        scene.scene_data = payload
+        scene.save()
+        return JsonResponse({"status": "success"})
+    except (json.JSONDecodeError, UnicodeDecodeError) as e:
+        return JsonResponse({"status": "failed", "error": f"Invalid JSON: {e}"}, status=400)
 
 
 # -------------------------
 # PLAY
 # -------------------------
-@login_required
 def play3d(request, scene_id):
-    scene = get_object_or_404(GameScene, id=scene_id, project__owner=request.user)
+    scene = get_object_or_404(GameScene, id=scene_id)
+    if not scene.project.is_published:
+        if not request.user.is_authenticated:
+            return redirect_to_login(request.get_full_path())
+        if scene.project.owner != request.user:
+            raise Http404("Scene not found")
     return render(request, "studio/play3d.html", {"scene": scene})
 
 
 def play_public(request, slug):
     project = get_object_or_404(GameProject, slug=slug, is_published=True)
-    scene = project.scenes.first()
+    scene = project.scenes.order_by("id").first()
     return render(request, "studio/play_public.html", {"scene": scene, "project": project})
 
 

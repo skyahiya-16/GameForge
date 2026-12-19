@@ -94,11 +94,14 @@
 
           <!-- DELETE BUTTON -->
 
-          <a class="btn"
-             style="background:#ff385c;padding:6px 12px;font-size:13px;"
-             href="{% url 'delete_asset' a.id %}">
-             Delete
-          </a>
+          <form method="POST" action="{% url 'delete_asset' a.id %}" style="margin:0;">
+            {% csrf_token %}
+            <button type="submit"
+                    class="btn"
+                    style="background:#ff385c;padding:6px 12px;font-size:13px;">
+              Delete
+            </button>
+          </form>
 
         </div>
         {% endfor %}

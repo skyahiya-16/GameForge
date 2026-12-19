@@ -264,3 +264,4 @@ h3{font-size:16px; opacity:.95}
 
 .chip.success{background:#00c853}
 .chip.warn{background:#ffb300}
+.muted{color:var(--muted);}

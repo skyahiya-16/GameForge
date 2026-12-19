@@ -27,7 +27,6 @@ camera.speed = 0.5;
 camera.angularSensibility = 1000;
 
 scene.activeCamera = camera;
-camera.attachControl(canvas, true);
 
 
 /* ================= MOUSE CONTROLS ================= */
@@ -66,45 +65,48 @@ document.addEventListener("mousemove", function (e) {
 
 canvas.addEventListener("wheel", function (e) {
   e.preventDefault();
-  cameraDistance += e.deltaY * 0.01;
-  console.log("Zoom:", cameraDistance.toFixed(1));
+  cameraDistance = Math.max(3, Math.min(40, cameraDistance + e.deltaY * 0.01));
 }, { passive: false });
 
 /* ================= DATA ================= */
 
-const DATA = window.SCENE_DATA || { entities: [] };
+const rawData = window.SCENE_DATA;
+const DATA = (rawData && typeof rawData === "object") ? rawData : {};
+if (!Array.isArray(DATA.entities)) DATA.entities = [];
+const SETTINGS = (DATA.settings && typeof DATA.settings === "object") ? DATA.settings : {};
 console.log("Scene loaded - Entities:", DATA.entities.length);
 
 /* ================= INPUT ================= */
 
 let keys = {};
 window.addEventListener("keydown", function (e) {
-  keys[e.key.toLowerCase()] = true;
-  if (e.key === "Escape") document.exitPointerLock();
+  const k = e.key.toLowerCase();
+  keys[k] = true;
+  if (e.code === "Space" || k.startsWith("arrow")) {
+    e.preventDefault();
+  }
+  if (e.key === "Escape" && document.pointerLockElement) {
+    document.exitPointerLock();
+  }
 });
 window.addEventListener("keyup", function (e) {
   keys[e.key.toLowerCase()] = false;
 });
 
 /* ================= PLAYER VARIABLES ================= */
-let velocity = 0;
-let steering = 0;
 let moveSpeed = 0;
 let turnSpeed = 0;
+let isGrounded = false;
 
-const TURN_ACCEL = 0.04;
-const TURN_FRICTION = 0.85;
-
-const GRAVITY = -0.04;
-
-
-const ACCEL = 0.018;
-const BRAKE = 0.08;
-const MAX_SPEED = 0.6;
-
-const FRICTION = 0.94;
-const TURN_SPEED = 0.035;
-const TURN_DAMP = 0.92;
+const GRAVITY = (Number(SETTINGS.gravity) > 0) ? Number(SETTINGS.gravity) : 9.81;
+const JUMP_FORCE = (Number(SETTINGS.jump_force) > 0) ? Number(SETTINGS.jump_force) : 7;
+const MAX_SPEED = ((Number(SETTINGS.player_speed) > 0) ? Number(SETTINGS.player_speed) : 6) * 1.5;
+const ACCEL = MAX_SPEED * 4;
+const BRAKE_DAMP = 0.82;
+const FRICTION = 0.88;
+const TURN_ACCEL = 6.0;
+const TURN_MAX = 2.6;
+const TURN_FRICTION = 0.82;
 
 let playerMesh = null;
 let playerEntity = null;
@@ -169,6 +171,7 @@ DATA.entities.forEach(function (ent, index) {
 
     collider.isVisible = false;
     collider.checkCollisions = true;
+    collider.ellipsoid = new BABYLON.Vector3(0.4, 0.8, 0.4);
     collider.position.x = px;
     collider.position.y = py;
     collider.position.z = pz;
@@ -178,15 +181,15 @@ DATA.entities.forEach(function (ent, index) {
     collider.components = ent.components || [];
     collider.entityData = ent;
 
-    // ❌ Key ke liye collision OFF
-if (hasComponent(ent, "KeyItem")) {
-  collider.checkCollisions = false;
-}
-
-// Count collectibles
-if (hasComponent(ent, "Collectible")) {
-  totalCollectibles++;
-}
+    if (
+      hasComponent(ent, "KeyItem") ||
+      hasComponent(ent, "Collectible") ||
+      hasComponent(ent, "Goal") ||
+      hasComponent(ent, "Checkpoint") ||
+      hasComponent(ent, "DamageZone")
+    ) {
+      collider.checkCollisions = false;
+    }
 
 
     // Visual root - matches EXACTLY what editor does
@@ -239,11 +242,15 @@ if (hasComponent(ent, "Collectible")) {
     return; // Skip primitive code below
   }
 
-  /* ---------- PRIMITIVES ---------- */
+  /* ---------- PLAYER / PRIMITIVES ---------- */
 
 var mesh = null;
 
-if (ent.type === "primitive") {
+if (ent.type === "player") {
+  mesh = typeof BABYLON.MeshBuilder.CreateCapsule === "function"
+    ? BABYLON.MeshBuilder.CreateCapsule(ent.id || "player", { radius: 0.45, height: 1.8 }, scene)
+    : BABYLON.MeshBuilder.CreateBox(ent.id || "player", { width: 0.9, height: 1.8, depth: 0.9 }, scene);
+} else if (ent.type === "primitive") {
 
   if (ent.primitive === "box")
     mesh = BABYLON.MeshBuilder.CreateBox(ent.id, {}, scene);
@@ -258,19 +265,26 @@ if (ent.type === "primitive") {
     mesh = BABYLON.MeshBuilder.CreateGround(ent.id, { width: 60, height: 60 }, scene);
 }
 
-/* 🔥 VERY IMPORTANT */
-if (ent.type === "primitive" && !mesh) {
-  console.warn("Invalid primitive type:", ent.primitive);
+if (!mesh) {
+  console.warn("Unsupported entity type or primitive:", ent.type, ent.primitive);
   return;
 }
 
 
   /* ---------- TRANSFORM ---------- */
-  if (ent.pos && Array.isArray(ent.pos)) mesh.position.set(ent.pos[0], ent.pos[1], ent.pos[2]);
-  if (ent.rot && Array.isArray(ent.rot)) mesh.rotation.set(ent.rot[0], ent.rot[1], ent.rot[2]);
-  if (ent.scale && Array.isArray(ent.scale)) mesh.scaling.set(ent.scale[0], ent.scale[1], ent.scale[2]);
+  if (ent.pos && Array.isArray(ent.pos)) mesh.position.set(Number(ent.pos[0]) || 0, Number(ent.pos[1]) || 0, Number(ent.pos[2]) || 0);
+  if (ent.rot && Array.isArray(ent.rot)) mesh.rotation.set(Number(ent.rot[0]) || 0, Number(ent.rot[1]) || 0, Number(ent.rot[2]) || 0);
+  if (ent.scale && Array.isArray(ent.scale)) mesh.scaling.set(Number(ent.scale[0]) || 1, Number(ent.scale[1]) || 1, Number(ent.scale[2]) || 1);
 
-  mesh.checkCollisions = true;
+  const isTriggerOnly = (
+    hasComponent(ent, "Collectible") ||
+    hasComponent(ent, "Goal") ||
+    hasComponent(ent, "Checkpoint") ||
+    hasComponent(ent, "KeyItem") ||
+    hasComponent(ent, "DamageZone")
+  ) && !hasComponent(ent, "StaticCollider");
+
+  mesh.checkCollisions = !isTriggerOnly;
   mesh.components = ent.components || [];
   mesh.entityData = ent;
 
@@ -281,11 +295,14 @@ if (ent.type === "primitive" && !mesh) {
     mesh.material = mat;
   }
 
-  if (ent.type === "primitive" && hasComponent(ent, "PlayerController")) {
+  if (ent.type === "player" || hasComponent(ent, "PlayerController")) {
+    mesh.checkCollisions = true;
+    mesh.ellipsoid = new BABYLON.Vector3(0.45, 0.9, 0.45);
     playerMesh = mesh;
     playerEntity = ent;
     spawnPoint = mesh.position.clone();
-    console.log("  PLAYER SET (primitive):", ent.name);
+    playerRotation = (ent.rot && ent.rot[1] != null) ? Number(ent.rot[1]) : 0;
+    console.log("  PLAYER SET:", ent.name);
   }
 
   meshes.push(mesh);
@@ -295,140 +312,99 @@ console.log("World built - Total meshes:", meshes.length);
 
 /* ================= GAME LOOP ================= */
 
-var lastGroundY = 0;
 var airTime = 0;
+
+function respawnPlayer() {
+  if (!playerMesh) return;
+  playerMesh.position.copyFrom(spawnPoint);
+  playerVelocity.set(0, 0, 0);
+  moveSpeed = 0;
+  turnSpeed = 0;
+  playerSpeed = 0;
+  isGrounded = false;
+  airTime = 0;
+}
 
 scene.onBeforeRenderObservable.add(function () {
 
   if (!playerMesh || gamePaused) return;
 
+  var dt = Math.min(engine.getDeltaTime() / 1000, 0.05);
+  if (dt <= 0) return;
+
   /* ---------- INPUT ---------- */
-  var moveForward = 0;
-  var moveRight = 0;
+  var forwardInput = 0;
+  if (keys["w"] || keys["arrowup"]) forwardInput += 1;
+  if (keys["s"] || keys["arrowdown"]) forwardInput -= 1;
 
-  if (keys["w"]) moveForward = 1;
-  if (keys["s"]) moveForward = -1;
-  if (keys["a"]) moveRight = -1;
-  if (keys["d"]) moveRight = 1;
+  var turnInput = 0;
+  if (keys["a"] || keys["arrowleft"]) turnInput -= 1;
+  if (keys["d"] || keys["arrowright"]) turnInput += 1;
 
-  if (keys["arrowup"]) moveForward = 1;
-  if (keys["arrowdown"]) moveForward = -1;
-  if (keys["arrowleft"]) moveRight = -1;
-  if (keys["arrowright"]) moveRight = 1;
+  if (keys["shift"]) {
+    moveSpeed *= Math.pow(BRAKE_DAMP, dt * 60);
+  } else if (forwardInput !== 0) {
+    moveSpeed += forwardInput * ACCEL * dt;
+  } else {
+    moveSpeed *= Math.pow(FRICTION, dt * 60);
+  }
 
-  if (keys[" "]) playerSpeed *= 0.95;
+  moveSpeed = Math.max(-MAX_SPEED, Math.min(MAX_SPEED, moveSpeed));
+  playerSpeed = moveSpeed;
 
-/* ===== UNIVERSAL REAL GAME CONTROLLER ===== */
+  if (turnInput !== 0) {
+    turnSpeed += turnInput * TURN_ACCEL * dt;
+  } else {
+    turnSpeed *= Math.pow(TURN_FRICTION, dt * 60);
+  }
+  turnSpeed = Math.max(-TURN_MAX, Math.min(TURN_MAX, turnSpeed));
 
+  playerRotation += turnSpeed * dt;
+  playerMesh.rotation.y = playerRotation;
 
-// FORWARD INPUT
-let forwardInput = 0;
+  var forward = playerMesh.getDirection(BABYLON.Axis.Z);
+  forward.y = 0;
+  if (forward.lengthSquared() > 0.0001) forward.normalize();
 
-if(keys["w"] || keys["arrowup"])
-forwardInput = 1;
+  /* ---------- JUMP & GRAVITY ---------- */
+  if (isGrounded && keys[" "]) {
+    playerVelocity.y = JUMP_FORCE;
+    isGrounded = false;
+  }
 
-if(keys["s"] || keys["arrowdown"])
-forwardInput = -1;
+  playerVelocity.y = Math.max(-35, playerVelocity.y - GRAVITY * dt);
 
+  var prevY = playerMesh.position.y;
+  var displacement = new BABYLON.Vector3(
+    forward.x * moveSpeed * dt,
+    playerVelocity.y * dt,
+    forward.z * moveSpeed * dt
+  );
 
-// TURN INPUT
-let turnInput = 0;
+  playerMesh.moveWithCollisions(displacement);
 
-if(keys["a"] || keys["arrowleft"])
-turnInput = 1;
-
-if(keys["d"] || keys["arrowright"])
-turnInput = -1;
-
-
-
-// ACCELERATION
-if(forwardInput != 0){
-
-moveSpeed += forwardInput * ACCEL;
-
-}else{
-
-moveSpeed *= FRICTION;
-
-}
-
-
-
-// LIMIT SPEED
-moveSpeed = Math.max(-MAX_SPEED, Math.min(MAX_SPEED, moveSpeed));
-
-
-
-// TURN SMOOTH
-if(turnInput != 0){
-
-turnSpeed += turnInput * TURN_ACCEL;
-
-}else{
-
-turnSpeed *= TURN_FRICTION;
-
-}
-
-
-
-// APPLY ROTATION
-playerRotation += turnSpeed
-playerMesh.rotation.y = playerRotation;
-
-
-
-// GET FORWARD DIRECTION
-let forward = playerMesh.getDirection(BABYLON.Axis.Z);
-
-forward.y = 0;
-
-forward.normalize();
-
-
-
-// APPLY GRAVITY
-velocity.y += GRAVITY;
-
-
-
-// APPLY MOVEMENT
-playerMesh.moveWithCollisions(
-
-new BABYLON.Vector3(
-
-forward.x * moveSpeed,
-
-velocity.y,
-
-forward.z * moveSpeed
-
-)
-
-);
   /* ---------- GROUND CHECK ---------- */
-  var groundLevel = (playerEntity && playerEntity.pos && playerEntity.pos[1] != null) ? playerEntity.pos[1] : 0.5;
+  var halfHeight = (playerMesh.ellipsoid && playerMesh.ellipsoid.y) ? playerMesh.ellipsoid.y : 0.9;
+  var ray = new BABYLON.Ray(playerMesh.position, new BABYLON.Vector3(0, -1, 0), halfHeight + 0.15);
+  var hit = scene.pickWithRay(ray, function (m) {
+    return m !== playerMesh && m.checkCollisions;
+  });
 
-  if (playerMesh.position.y <= groundLevel + 0.1) {
-    playerMesh.position.y = groundLevel;
+  var collisionBlockedDown = (displacement.y < -0.0001) && ((playerMesh.position.y - prevY) > displacement.y + 0.001);
+
+  if (playerVelocity.y <= 0 && (collisionBlockedDown || (hit && hit.hit))) {
     playerVelocity.y = 0;
-    lastGroundY = playerMesh.position.y;
+    isGrounded = true;
     airTime = 0;
   } else {
-    airTime += 1;
+    isGrounded = false;
+    airTime += dt;
   }
 
   /* ---------- FALL DETECTION ---------- */
-  if (playerMesh.position.y < groundLevel - 5 || airTime > 180) {
+  if (playerMesh.position.y < -15) {
     console.log("FELL OFF TRACK - Respawning!");
-    playerMesh.position.x = spawnPoint.x;
-    playerMesh.position.y = spawnPoint.y;
-    playerMesh.position.z = spawnPoint.z;
-    playerVelocity = new BABYLON.Vector3(0, 0, 0);
-    playerSpeed = 0;
-    playerRotation = spawnPoint.z < 0 ? 0 : Math.PI;
-    airTime = 0;
+    respawnPlayer();
   }
 
   /* ---------- CAMERA FOLLOW WITH ZOOM ---------- */
@@ -455,12 +431,7 @@ forward.z * moveSpeed
 
     if (hasComponent(ent, "DamageZone") && m.intersectsMesh(playerMesh, false)) {
       console.log("Hit damage! Respawning...");
-      playerMesh.position.x = spawnPoint.x;
-      playerMesh.position.y = spawnPoint.y;
-      playerMesh.position.z = spawnPoint.z;
-      playerVelocity = new BABYLON.Vector3(0, 0, 0);
-      playerSpeed = 0;
-      airTime = 0;
+      respawnPlayer();
     }
 
     if (hasComponent(ent, "Goal") && m.intersectsMesh(playerMesh, false)) {
@@ -503,11 +474,7 @@ forward.z * moveSpeed
       m.position.addInPlace(d.scale(0.03));
       if (m.intersectsMesh(playerMesh, false)) {
         console.log("Enemy hit! Respawning...");
-        playerMesh.position.x = spawnPoint.x;
-        playerMesh.position.y = spawnPoint.y;
-        playerMesh.position.z = spawnPoint.z;
-        playerVelocity = new BABYLON.Vector3(0, 0, 0);
-        playerSpeed = 0;
+        respawnPlayer();
       }
     }
   }
@@ -689,11 +656,11 @@ setInterval(function () {
   var status = isMouseLocked ? "LOCKED" : "Click to lock";
   var playerName = playerMesh.name || playerMesh.id || "Player";
   var pos = playerMesh.position;
-  var speedKmh = Math.round(Math.abs(moveSpeed) * 200);
+  var speedKmh = Math.round(Math.abs(moveSpeed) * 3.6);
 
   var timePlayed = Math.floor((Date.now() - gameStartTime) / 1000);
 
-  debugText.text = status + "\nControls:\n  WASD/Arrows: Drive | Space: Brake\n  Mouse: Look around | Scroll: Zoom (" + cameraDistance.toFixed(1) + ")\n  ESC: Release mouse\n\nPlayer: " + playerName + "\nPosition: " + pos.x.toFixed(1) + ", " + pos.y.toFixed(1) + ", " + pos.z.toFixed(1) + "\nSpeed: " + speed + " km/h\nCollectibles: " + collectiblesCollected + "/" + totalCollectibles + "\nTime: " + timePlayed + "s";
+  debugText.text = status + "\nControls:\n  WASD/Arrows: Move | Space: Jump | Shift: Brake\n  Mouse: Look around | Scroll: Zoom (" + cameraDistance.toFixed(1) + ")\n  ESC: Release mouse\n\nPlayer: " + playerName + "\nPosition: " + pos.x.toFixed(1) + ", " + pos.y.toFixed(1) + ", " + pos.z.toFixed(1) + "\nSpeed: " + speedKmh + " km/h\nCollectibles: " + collectiblesCollected + "/" + totalCollectibles + "\nTime: " + timePlayed + "s";
 }, 100);
 
 

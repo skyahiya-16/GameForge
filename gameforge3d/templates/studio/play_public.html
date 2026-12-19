@@ -5,7 +5,11 @@
   <div class="muted">Published game</div>
 
   <div style="margin-top:14px;">
-    <a class="btn cyan" href="{% url 'play3d' scene.id %}" target="_blank">▶ Play 3D</a>
+    {% if scene %}
+      <a class="btn cyan" href="{% url 'play3d' scene.id %}" target="_blank">▶ Play 3D</a>
+    {% else %}
+      <p class="muted">This published project does not have any playable scenes yet.</p>
+    {% endif %}
   </div>
 </div>
 {% endblock %}

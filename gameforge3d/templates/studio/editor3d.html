@@ -3,6 +3,7 @@
 <html>
 <head>
 <meta charset="UTF-8">
+<meta name="csrf-token" content="{{ csrf_token }}">
 <title>GameForge 3D Editor</title>
 
 <script src="https://cdn.babylonjs.com/babylon.js"></script>
@@ -251,7 +252,9 @@ body{
 
   <select id="assetModel" class="input">
   {% for a in assets %}
-    <option value="{{ a.file }}">{{ a.file }}</option>
+    {% if a.asset_type == "model_glb" %}
+      <option value="{{ a.file }}">{{ a.name }}</option>
+    {% endif %}
   {% endfor %}
   </select>
 
@@ -347,9 +350,14 @@ body{
 
 </div>
 
+{{ scene.scene_data|json_script:"scene-data" }}
+
 <script>
-window.SCENE_ID={{ scene.id }};
-window.SCENE_DATA={{ scene.scene_data|default:"{}"|safe }};
+window.SCENE_ID = {{ scene.id }};
+window.CSRF_TOKEN = "{{ csrf_token }}";
+window.SCENE_DATA = JSON.parse(
+  document.getElementById("scene-data").textContent || "{}"
+) || {};
 </script>
 
 <script src="{% static 'js/editor3d.js' %}"></script>
