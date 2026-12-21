@@ -6,7 +6,7 @@ from django.core.management.base import BaseCommand, CommandError
 
 
 class Command(BaseCommand):
-    help = "Create an admin account using environment variables."
+    help = "Create or update the online admin account."
 
     def handle(self, *args, **options):
         username = os.environ.get("DJANGO_SUPERUSER_USERNAME")
@@ -14,20 +14,27 @@ class Command(BaseCommand):
         password = os.environ.get("DJANGO_SUPERUSER_PASSWORD")
 
         if not username or not password:
-            raise CommandError("Admin username and password environment variables are required.")
+            raise CommandError("Admin username and password are required.")
 
         User = get_user_model()
 
-        if User.objects.filter(username=username).exists():
-            self.stdout.write(self.style.WARNING("This admin username already exists."))
-            return
-
-        user = User.objects.create_superuser(
+        user, created = User.objects.get_or_create(
             username=username,
-            email=email,
-            password=password,
+            defaults={
+                "email": email,
+                "is_staff": True,
+                "is_superuser": True,
+            },
         )
 
-        self.stdout.write(
-            self.style.SUCCESS(f"Admin account '{user.username}' created successfully.")
-        )
+        user.email = email
+        user.is_staff = True
+        user.is_superuser = True
+        user.is_active = True
+        user.set_password(password)
+        user.save()
+
+        if created:
+            self.stdout.write(self.style.SUCCESS("Admin account created."))
+        else:
+            self.stdout.write(self.style.SUCCESS("Admin password updated successfully."))
