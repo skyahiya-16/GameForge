@@ -45,6 +45,7 @@ yarn-debug.log*
 # ==============================
 dist/
 build/
+staticfiles/
 .coverage
 .pytest_cache/
 .mypy_cache/

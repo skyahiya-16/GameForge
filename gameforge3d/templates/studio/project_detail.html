@@ -24,9 +24,9 @@
       </button>
     </form>
 
-    <a class="btn" style="background:#ff385c;" 
+    <a class="btn danger"
        href="{% url 'delete_project' project.id %}">
-      🗑 Delete Project
+      Delete Project
     </a>
 
     {% if project.is_published %}
@@ -97,8 +97,7 @@
           <form method="POST" action="{% url 'delete_asset' a.id %}" style="margin:0;">
             {% csrf_token %}
             <button type="submit"
-                    class="btn"
-                    style="background:#ff385c;padding:6px 12px;font-size:13px;">
+                    class="btn danger small-btn">
               Delete
             </button>
           </form>
@@ -114,7 +113,14 @@
 
 </div>
 
-<h3 style="margin-top:18px;">Scenes</h3>
+<div style="margin-top:18px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+  <h3 style="margin:0;">Scenes</h3>
+  <form method="POST" action="{% url 'create_scene' project.id %}" style="display:flex;gap:8px;align-items:center;margin:0;">
+    {% csrf_token %}
+    <input class="input" name="name" placeholder="New scene name (optional)" style="width:210px;margin:0;">
+    <button class="btn" type="submit">+ New Scene</button>
+  </form>
+</div>
 
 <div class="grid">
   {% for s in scenes %}

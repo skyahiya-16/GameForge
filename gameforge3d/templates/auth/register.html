@@ -1,10 +1,14 @@
 {% extends "base.html" %}
-{% block title %}Register{% endblock %}
+{% load static %}
+{% block title %}Register — GameForge{% endblock %}
 {% block content %}
 
-<div class="card" style="max-width:440px;margin:auto;">
-  <h2>Create Account</h2>
-  <div class="muted">Start building 3D games with no-code tools.</div>
+<div class="card" style="max-width:440px;margin:24px auto;">
+  <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px;">
+    <img src="{% static 'img/icons/potion_gold.png' %}" width="28" height="28" class="pixel-icon" alt="">
+    <h2 class="arcade-font" style="margin:0;">CREATE ACCOUNT</h2>
+  </div>
+  <div class="muted">Start building and playing 3D games—no coding needed.</div>
 
   <form method="POST" style="margin-top:16px;">
     {% csrf_token %}
@@ -17,9 +21,9 @@
     <label>Confirm Password</label>
     <input class="input" type="password" name="confirm" required>
 
-    <div style="margin-top:18px;display:flex;gap:12px;flex-wrap:wrap;">
-      <button class="btn">Register</button>
-      <a href="{% url 'login' %}" class="btn gray">Back to login</a>
+    <div style="margin-top:18px;display:flex;gap:10px;flex-wrap:wrap;">
+      <button class="btn">Start Building</button>
+      <a href="{% url 'login' %}" class="btn gray">Back to Login</a>
     </div>
   </form>
 </div>

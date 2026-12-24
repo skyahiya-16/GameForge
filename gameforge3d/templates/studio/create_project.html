@@ -1,26 +1,31 @@
 {% extends "base.html" %}
+{% load static %}
 {% block content %}
-<div class="card" style="max-width:800px;margin:auto;">
-  <h2>Create 3D Game Project</h2>
-  <div class="muted">Select a template and start building instantly.</div>
+<div class="card" style="max-width:760px;margin:auto;">
+  <div style="display:flex;align-items:center;gap:12px;margin-bottom:6px;">
+    <img src="{% static 'img/icons/potion_gold.png' %}" width="34" height="34" class="pixel-icon" alt="">
+    <h2 style="margin:0;">Create a New 3D Game</h2>
+  </div>
+  <div class="muted">Pick a starter world below—everything comes ready with characters, sound effects, and goals.</div>
 
-  <form method="POST" style="margin-top:16px;">
+  <form method="POST" style="margin-top:18px;">
     {% csrf_token %}
-    <label>Title</label>
-    <input class="input" name="title" required placeholder="My 3D Game">
+    <label>Game Name</label>
+    <input class="input" name="title" required placeholder="e.g. Shadow Castle Adventure">
 
-    <label>Description</label>
-    <textarea class="input" name="description" style="height:110px;" placeholder="About your game"></textarea>
+    <label>Short Description (optional)</label>
+    <textarea class="input" name="description" style="height:90px;" placeholder="Collect the key, dodge the lava, and reach the finish beacon!"></textarea>
 
-    <label>Template Type</label>
+    <label>Pick Your Game Mode</label>
     <select class="input" name="project_type">
       {% for t in project_types %}
         <option value="{{ t.0 }}">{{ t.1 }}</option>
       {% endfor %}
     </select>
 
-    <div style="margin-top:18px;">
-      <button class="btn">Create Project</button>
+    <div style="margin-top:20px;display:flex;gap:12px;flex-wrap:wrap;">
+      <button class="btn cyan">🚀 Launch World</button>
+      <a class="btn gray" href="{% url 'dashboard' %}">Cancel</a>
     </div>
   </form>
 </div>

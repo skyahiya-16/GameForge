@@ -4,69 +4,19 @@ const scene = new BABYLON.Scene(engine);
 
 scene.collisionsEnabled = true;
 scene.gravity = new BABYLON.Vector3(0, -0.9, 0);
-scene.clearColor = new BABYLON.Color3(0.8, 0.9, 1);
-
+scene.clearColor = new BABYLON.Color4(0.11, 0.16, 0.14, 1.0);
+scene.fogMode = BABYLON.Scene.FOGMODE_EXP2;
+scene.fogDensity = 0.0055;
+scene.fogColor = new BABYLON.Color3(0.11, 0.16, 0.14);
 
 /* ================= LIGHT ================= */
 
 const light = new BABYLON.HemisphericLight("light", new BABYLON.Vector3(0, 1, 0), scene);
-light.intensity = 1.5;
+light.intensity = 1.15;
+light.groundColor = new BABYLON.Color3(0.22, 0.25, 0.34);
 
-const dirLight = new BABYLON.DirectionalLight("dirLight", new BABYLON.Vector3(-1, -2, -1), scene);
-dirLight.intensity = 0.5;
-
-/* ================= CAMERA SETTINGS ================= */
-
-let cameraDistance = 10;
-let cameraHeight = 5;
-let mouseRotationX = 0;
-let mouseRotationY = Math.PI / 3;
-
-const camera = new BABYLON.UniversalCamera("cam", new BABYLON.Vector3(0, 5, -10), scene);
-camera.speed = 0.5;
-camera.angularSensibility = 1000;
-
-scene.activeCamera = camera;
-
-
-/* ================= MOUSE CONTROLS ================= */
-
-let isMouseLocked = false;
-
-canvas.addEventListener("click", function () {
-  canvas.requestPointerLock = canvas.requestPointerLock ||
-    canvas.mozRequestPointerLock ||
-    canvas.webkitRequestPointerLock;
-  if (canvas.requestPointerLock) canvas.requestPointerLock();
-});
-
-document.addEventListener("pointerlockchange", lockChangeAlert, false);
-document.addEventListener("mozpointerlockchange", lockChangeAlert, false);
-document.addEventListener("webkitpointerlockchange", lockChangeAlert, false);
-
-function lockChangeAlert() {
-  if (document.pointerLockElement === canvas ||
-    document.mozPointerLockElement === canvas ||
-    document.webkitPointerLockElement === canvas) {
-    isMouseLocked = true;
-    console.log("Mouse locked - Camera controls active!");
-  } else {
-    isMouseLocked = false;
-    console.log("Mouse unlocked - Click to lock");
-  }
-}
-
-document.addEventListener("mousemove", function (e) {
-  if (!isMouseLocked) return;
-  mouseRotationX -= e.movementX * 0.003;
-  mouseRotationY -= e.movementY * 0.003;
-  mouseRotationY = Math.max(0.2, Math.min(Math.PI - 0.2, mouseRotationY));
-});
-
-canvas.addEventListener("wheel", function (e) {
-  e.preventDefault();
-  cameraDistance = Math.max(3, Math.min(40, cameraDistance + e.deltaY * 0.01));
-}, { passive: false });
+const dirLight = new BABYLON.DirectionalLight("dirLight", new BABYLON.Vector3(-0.7, -1.6, -0.9), scene);
+dirLight.intensity = 0.85;
 
 /* ================= DATA ================= */
 
@@ -74,26 +24,21 @@ const rawData = window.SCENE_DATA;
 const DATA = (rawData && typeof rawData === "object") ? rawData : {};
 if (!Array.isArray(DATA.entities)) DATA.entities = [];
 const SETTINGS = (DATA.settings && typeof DATA.settings === "object") ? DATA.settings : {};
-console.log("Scene loaded - Entities:", DATA.entities.length);
 
-/* ================= INPUT ================= */
+/* ================= CAMERA SETTINGS ================= */
 
-let keys = {};
-window.addEventListener("keydown", function (e) {
-  const k = e.key.toLowerCase();
-  keys[k] = true;
-  if (e.code === "Space" || k.startsWith("arrow")) {
-    e.preventDefault();
-  }
-  if (e.key === "Escape" && document.pointerLockElement) {
-    document.exitPointerLock();
-  }
-});
-window.addEventListener("keyup", function (e) {
-  keys[e.key.toLowerCase()] = false;
-});
+let cameraDistance = 8.5;
+let cameraHeight = 2.4;
+let mouseRotationX = 0;
+let mouseRotationY = Math.PI / 3;
+
+const camera = new BABYLON.UniversalCamera("cam", new BABYLON.Vector3(0, 5, -10), scene);
+camera.speed = 0.5;
+camera.angularSensibility = 1000;
+scene.activeCamera = camera;
 
 /* ================= PLAYER VARIABLES ================= */
+
 let moveSpeed = 0;
 let turnSpeed = 0;
 let isGrounded = false;
@@ -101,6 +46,7 @@ let isGrounded = false;
 const GRAVITY = (Number(SETTINGS.gravity) > 0) ? Number(SETTINGS.gravity) : 9.81;
 const JUMP_FORCE = (Number(SETTINGS.jump_force) > 0) ? Number(SETTINGS.jump_force) : 7;
 const MAX_SPEED = ((Number(SETTINGS.player_speed) > 0) ? Number(SETTINGS.player_speed) : 6) * 1.5;
+const MOUSE_SENSITIVITY = (Number(SETTINGS.mouse_sensitivity) > 0) ? Number(SETTINGS.mouse_sensitivity) : 0.0025;
 const ACCEL = MAX_SPEED * 4;
 const BRAKE_DAMP = 0.82;
 const FRICTION = 0.88;
@@ -116,162 +62,430 @@ let playerRotation = 0;
 
 let spawnPoint = new BABYLON.Vector3(0, 1, -5);
 let hasKey = false;
+let maxHealth = 100;
+let playerHealth = 100;
+let score = 0;
+let lastDamageAt = 0;
+let lastTeleportAt = 0;
+let attackTimer = 0;
+let hitTimer = 0;
 
 let gameStartTime = Date.now();
 let collectiblesCollected = 0;
 let totalCollectibles = 0;
+let hasKeyInScene = false;
+let hasEnemyInScene = false;
+let hasGoalInScene = false;
 let gameWon = false;
 let gamePaused = false;
+let gameStarted = false;
 
-/* ================= WORLD MESHES ================= */
+/* ================= AUDIO ENGINE (PSX FOOTSTEPS + RETRO SFX) ================= */
+
+let soundEnabled = true;
+let audioCtx = null;
+let stepTimer = 0;
+
+function ensureAudio() {
+  if (!soundEnabled) return null;
+  if (!audioCtx) {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (Ctx) audioCtx = new Ctx();
+  }
+  if (audioCtx && audioCtx.state === "suspended") {
+    audioCtx.resume().catch(function () {});
+  }
+  return audioCtx;
+}
+
+function playTone(freq, endFreq, duration, type, vol) {
+  if (!soundEnabled) return;
+  const ctx = ensureAudio();
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type || "square";
+    osc.frequency.setValueAtTime(freq, now);
+    if (endFreq && endFreq !== freq) {
+      osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + duration);
+    }
+    gain.gain.setValueAtTime(vol || 0.08, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + duration);
+  } catch (_e) {}
+}
+
+const SFX = {
+  jump: function () { playTone(210, 460, 0.14, "triangle", 0.10); },
+  coin: function () {
+    playTone(740, 980, 0.08, "square", 0.07);
+    setTimeout(function () { playTone(1175, 1320, 0.11, "square", 0.07); }, 65);
+  },
+  attack: function () { playTone(320, 110, 0.11, "sawtooth", 0.08); },
+  hitEnemy: function () { playTone(160, 65, 0.14, "square", 0.11); },
+  hurt: function () { playTone(200, 75, 0.22, "sawtooth", 0.12); },
+  key: function () {
+    playTone(523, 659, 0.08, "triangle", 0.1);
+    setTimeout(function () { playTone(659, 784, 0.08, "triangle", 0.1); }, 70);
+    setTimeout(function () { playTone(784, 1046, 0.16, "triangle", 0.1); }, 140);
+  },
+  door: function () { playTone(180, 420, 0.22, "triangle", 0.11); },
+  checkpoint: function () {
+    playTone(440, 554, 0.09, "sine", 0.09);
+    setTimeout(function () { playTone(659, 880, 0.14, "sine", 0.09); }, 80);
+  },
+  teleport: function () { playTone(280, 920, 0.22, "sine", 0.1); },
+  win: function () {
+    [523, 659, 784, 1046].forEach(function (f, idx) {
+      setTimeout(function () { playTone(f, f * 1.03, 0.18, "triangle", 0.11); }, idx * 95);
+    });
+  }
+};
+
+const FOOTSTEP_BASE = window.FOOTSTEP_BASE || "/static/audio/footsteps/";
+const footstepPools = {
+  grass: ["grass_1.ogg", "grass_2.ogg", "grass_3.ogg"],
+  concrete: ["concrete_1.ogg", "concrete_2.ogg", "concrete_3.ogg"],
+  metal: ["metal_1.ogg", "metal_2.ogg", "metal_3.ogg"],
+  stone: ["stone_1.ogg", "stone_2.ogg", "stone_3.ogg"]
+};
+
+function playFootstep(surface) {
+  if (!soundEnabled || !gameStarted) return;
+  const list = footstepPools[surface] || footstepPools.concrete;
+  const file = list[Math.floor(Math.random() * list.length)];
+  try {
+    const audio = new Audio(FOOTSTEP_BASE + file);
+    audio.volume = 0.28;
+    audio.play().catch(function () {});
+  } catch (_e) {}
+}
+
+window.toggleGameSound = function () {
+  soundEnabled = !soundEnabled;
+  const btn = document.getElementById("soundToggleBtn");
+  if (btn) btn.textContent = soundEnabled ? "🔊 Sound: ON (M)" : "🔇 Sound: OFF (M)";
+};
+
+const startOverlay = document.getElementById("startOverlay");
+const pressStartBtn = document.getElementById("pressStartBtn");
+function safeRequestPointerLock() {
+  try {
+    const req = canvas.requestPointerLock ||
+      canvas.mozRequestPointerLock ||
+      canvas.webkitRequestPointerLock;
+    if (!req) return;
+    const maybePromise = req.call(canvas);
+    if (maybePromise && typeof maybePromise.catch === "function") {
+      maybePromise.catch(function () {});
+    }
+  } catch (_e) {}
+}
+
+if (pressStartBtn) {
+  pressStartBtn.addEventListener("click", function () {
+    gameStarted = true;
+    ensureAudio();
+    if (startOverlay) startOverlay.style.display = "none";
+    safeRequestPointerLock();
+  });
+}
+
+/* ================= MOUSE & KEY INPUT ================= */
+
+let isMouseLocked = false;
+let keys = {};
+
+let isDraggingLook = false;
+
+canvas.addEventListener("mousedown", function (e) {
+  if (e.button === 0 && !isMouseLocked) isDraggingLook = true;
+});
+window.addEventListener("mouseup", function () {
+  isDraggingLook = false;
+});
+
+canvas.addEventListener("click", function () {
+  if (!isMouseLocked) {
+    safeRequestPointerLock();
+  } else if (!gameWon && !gamePaused) {
+    triggerAttack();
+  }
+});
+
+document.addEventListener("pointerlockchange", lockChangeAlert, false);
+document.addEventListener("mozpointerlockchange", lockChangeAlert, false);
+document.addEventListener("webkitpointerlockchange", lockChangeAlert, false);
+
+function lockChangeAlert() {
+  isMouseLocked = (
+    document.pointerLockElement === canvas ||
+    document.mozPointerLockElement === canvas ||
+    document.webkitPointerLockElement === canvas
+  );
+}
+
+document.addEventListener("mousemove", function (e) {
+  if (!isMouseLocked && !isDraggingLook) return;
+  mouseRotationX -= e.movementX * MOUSE_SENSITIVITY;
+  mouseRotationY -= e.movementY * MOUSE_SENSITIVITY;
+  mouseRotationY = Math.max(0.2, Math.min(Math.PI - 0.2, mouseRotationY));
+});
+
+canvas.addEventListener("wheel", function (e) {
+  e.preventDefault();
+  cameraDistance = Math.max(3.5, Math.min(35, cameraDistance + e.deltaY * 0.01));
+}, { passive: false });
+
+window.addEventListener("keydown", function (e) {
+  const k = e.key.toLowerCase();
+  keys[k] = true;
+  if (e.code === "Space" || k.startsWith("arrow")) {
+    e.preventDefault();
+  }
+  if (e.key === "Escape" && document.pointerLockElement) {
+    document.exitPointerLock();
+  }
+  if (k === "r" && !gameWon) {
+    respawnPlayer();
+  }
+  if (k === "q" && !gameWon && !gamePaused) {
+    triggerAttack();
+  }
+  if (k === "m") {
+    window.toggleGameSound();
+  }
+});
+
+window.addEventListener("keyup", function (e) {
+  keys[e.key.toLowerCase()] = false;
+});
+
+/* ================= ANIMATION HELPERS ================= */
+
+function findAnimGroup(groups, candidates) {
+  if (!groups || !groups.length) return null;
+  for (var c = 0; c < candidates.length; c++) {
+    var target = candidates[c].toLowerCase();
+    for (var i = 0; i < groups.length; i++) {
+      var gName = (groups[i].name || "").toLowerCase();
+      if (gName === target || gName.endsWith("|" + target)) return groups[i];
+    }
+  }
+  for (var c2 = 0; c2 < candidates.length; c2++) {
+    var target2 = candidates[c2].toLowerCase();
+    for (var j = 0; j < groups.length; j++) {
+      if ((groups[j].name || "").toLowerCase().indexOf(target2) !== -1) return groups[j];
+    }
+  }
+  return null;
+}
+
+function playModelAnim(ctrl, candidates, loop, speed) {
+  if (!ctrl || !ctrl.groups || !ctrl.groups.length) return;
+  var next = findAnimGroup(ctrl.groups, candidates);
+  if (!next) return;
+  if (ctrl.current === next) return;
+  if (ctrl.current) ctrl.current.stop();
+  next.start(loop !== false, speed || 1.0, next.from, next.to, false);
+  ctrl.current = next;
+}
+
+/* ================= WORLD MESHES & HELPERS ================= */
 
 const meshes = [];
 let modelsLoading = 0;
 let modelsLoaded = 0;
 
-/* ================= COMPONENT CHECK ================= */
-// MUST be declared before BUILD WORLD
+function getComponent(entity, name) {
+  if (!entity || !Array.isArray(entity.components)) return null;
+  for (var i = 0; i < entity.components.length; i++) {
+    var c = entity.components[i];
+    if ((c.type || c) === name) return c;
+  }
+  return null;
+}
 
 function hasComponent(entity, name) {
-  if (!entity || !entity.components) return false;
-  return entity.components.some(function (c) { return (c.type || c) === name; });
+  return Boolean(getComponent(entity, name));
+}
+
+function createGridGroundMaterial(id, baseHex) {
+  var mat = new BABYLON.StandardMaterial("m_" + id, scene);
+  var tex = new BABYLON.DynamicTexture("gridTex_" + id, { width: 512, height: 512 }, scene, true);
+  var ctx = tex.getContext();
+  ctx.fillStyle = baseHex || "#1a2234";
+  ctx.fillRect(0, 0, 512, 512);
+  ctx.strokeStyle = "rgba(0, 240, 181, 0.55)";
+  ctx.lineWidth = 10;
+  ctx.strokeRect(5, 5, 502, 502);
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.16)";
+  ctx.lineWidth = 4;
+  for (var g = 128; g < 512; g += 128) {
+    ctx.beginPath();
+    ctx.moveTo(g, 0);
+    ctx.lineTo(g, 512);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, g);
+    ctx.lineTo(512, g);
+    ctx.stroke();
+  }
+  tex.update(false);
+  tex.uScale = 14;
+  tex.vScale = 14;
+  mat.diffuseTexture = tex;
+  mat.emissiveColor = new BABYLON.Color3(0.06, 0.10, 0.16);
+  mat.specularColor = new BABYLON.Color3(0.08, 0.08, 0.08);
+  return mat;
 }
 
 /* ================= BUILD WORLD ================= */
 
-DATA.entities.forEach(function (ent, index) {
-  console.log("[" + (index + 1) + "/" + DATA.entities.length + "] Building: " + ent.name + " (" + ent.type + ")");
+DATA.entities.forEach(function (ent) {
+  if (hasComponent(ent, "Collectible")) totalCollectibles++;
+  if (hasComponent(ent, "KeyItem")) hasKeyInScene = true;
+  if (hasComponent(ent, "EnemyAI")) hasEnemyInScene = true;
+  if (hasComponent(ent, "Goal")) hasGoalInScene = true;
 
-  if (hasComponent(ent, "Collectible")) {
-  totalCollectibles++;
-}
-  /* ---------- MODELS ---------- */
-  if (ent.type === "model") {
-    // Safe position - editor always saves arrays but just in case
+  /* ---------- GLB MODELS (including player with .url) ---------- */
+  if (ent.type === "model" || (ent.type === "player" && ent.url)) {
     var px = (ent.pos && ent.pos[0] != null) ? Number(ent.pos[0]) : 0;
-    var py = (ent.pos && ent.pos[1] != null) ? Number(ent.pos[1]) : 0.5;
+    var py = (ent.pos && ent.pos[1] != null) ? Number(ent.pos[1]) : 0.8;
     var pz = (ent.pos && ent.pos[2] != null) ? Number(ent.pos[2]) : 0;
 
-    // Safe rotation - editor saves full [rx, ry, rz]
     var rx = (ent.rot && ent.rot[0] != null) ? Number(ent.rot[0]) : 0;
     var ry = (ent.rot && ent.rot[1] != null) ? Number(ent.rot[1]) : 0;
     var rz = (ent.rot && ent.rot[2] != null) ? Number(ent.rot[2]) : 0;
 
-    // Safe scale
     var sx = (ent.scale && ent.scale[0] != null) ? Number(ent.scale[0]) : 1;
     var sy = (ent.scale && ent.scale[1] != null) ? Number(ent.scale[1]) : 1;
     var sz = (ent.scale && ent.scale[2] != null) ? Number(ent.scale[2]) : 1;
 
-    console.log("  pos:", px, py, pz, "| rot:", rx, ry, rz, "| scale:", sx, sy, sz);
-    console.log("  url:", ent.url);
-
-    // Invisible collider - handles movement
-    var collider = BABYLON.MeshBuilder.CreateBox(ent.id + "_collider",
-      { width: 0.8, height: 1.6, depth: 0.8 }, scene);
-
+    var collider = BABYLON.MeshBuilder.CreateBox(
+      (ent.id || "model") + "_collider",
+      { width: 0.9, height: 1.6, depth: 0.9 },
+      scene
+    );
     collider.isVisible = false;
     collider.checkCollisions = true;
-    collider.ellipsoid = new BABYLON.Vector3(0.4, 0.8, 0.4);
-    collider.position.x = px;
-    collider.position.y = py;
-    collider.position.z = pz;
-    // Collider gets Y rotation only (game loop will control this)
+    collider.ellipsoid = new BABYLON.Vector3(0.45, 0.8, 0.45);
+    collider.position.set(px, py, pz);
     collider.rotation.y = ry;
-
     collider.components = ent.components || [];
     collider.entityData = ent;
+    collider.startPos = collider.position.clone();
 
     if (
       hasComponent(ent, "KeyItem") ||
       hasComponent(ent, "Collectible") ||
       hasComponent(ent, "Goal") ||
+      hasComponent(ent, "Teleport") ||
       hasComponent(ent, "Checkpoint") ||
       hasComponent(ent, "DamageZone")
     ) {
       collider.checkCollisions = false;
     }
 
+    if (hasComponent(ent, "EnemyAI")) {
+      collider.enemyHp = 100;
+    }
 
-    // Visual root - matches EXACTLY what editor does
-    // Editor: root.rotation.set(rx, ry, rz)
-    // Runner: root is child of collider, so Y is handled by collider
-    //         root gets X and Z, collider gets Y
-    var root = new BABYLON.TransformNode(ent.id + "_root", scene);
+    var root = new BABYLON.TransformNode((ent.id || "model") + "_root", scene);
     root.parent = collider;
-    root.rotation.x = rx;
-    root.rotation.y = 0; // collider handles Y
-    root.rotation.z = rz;
-    root.scaling.x = sx;
-    root.scaling.y = sy;
-    root.scaling.z = sz;
+    root.rotation.set(rx, 0, rz);
+    root.scaling.set(sx, sy, sz);
 
     modelsLoading++;
 
-    // Capture root in closure so async callback uses correct reference
     (function (capturedRoot, capturedEnt, capturedCollider, capturedRy) {
-      BABYLON.SceneLoader.ImportMesh("", "", capturedEnt.url, scene,
-        function (loadedMeshes) {
-          console.log("  Model loaded:", capturedEnt.name, "- meshes:", loadedMeshes.length);
+      BABYLON.SceneLoader.ImportMesh(
+        "",
+        "",
+        capturedEnt.url,
+        scene,
+        function (loadedMeshes, _ps, _sk, animationGroups) {
+          if (loadedMeshes.length > 0 && loadedMeshes[0]) {
+            loadedMeshes[0].parent = capturedRoot;
+          }
+
+          // Align visual model bottom to collider bottom so feet/tires touch the ground
+          capturedRoot.computeWorldMatrix(true);
+          var minY = Infinity;
           loadedMeshes.forEach(function (m) {
-            if (m.name !== "__root__") {
-              m.parent = capturedRoot;
+            if (m.name !== "__root__" && m.getTotalVertices && m.getTotalVertices() > 0) {
+              m.computeWorldMatrix(true);
+              var bb = m.getBoundingInfo().boundingBox;
+              if (bb.minimumWorld.y < minY) minY = bb.minimumWorld.y;
             }
           });
-          modelsLoaded++;
-          console.log("  Progress:", modelsLoaded + "/" + modelsLoading);
+          if (isFinite(minY)) {
+            var targetBottomY = capturedCollider.position.y - 0.8;
+            capturedRoot.position.y += (targetBottomY - minY);
+          }
 
-          // Set player AFTER model loads (async)
-          if (hasComponent(capturedEnt, "PlayerController")) {
+          if (capturedEnt.material && capturedEnt.material.color && capturedEnt.type !== "player") {
+            var tintMat = new BABYLON.StandardMaterial("tint_" + capturedEnt.id, scene);
+            tintMat.diffuseColor = BABYLON.Color3.FromHexString(capturedEnt.material.color);
+            loadedMeshes.forEach(function (m) {
+              if (m.name !== "__root__" && m.getTotalVertices && m.getTotalVertices() > 0 && !m.material) {
+                m.material = tintMat;
+              }
+            });
+          }
+
+          var groups = Array.isArray(animationGroups) ? animationGroups : [];
+          groups.forEach(function (ag) { ag.stop(); });
+          capturedCollider.animCtrl = { groups: groups, current: null };
+          modelsLoaded++;
+
+          if (capturedEnt.type === "player" || hasComponent(capturedEnt, "PlayerController")) {
             playerMesh = capturedCollider;
             playerEntity = capturedEnt;
             spawnPoint = capturedCollider.position.clone();
-            playerRotation = capturedRy; // Start with editor's Y rotation
-            console.log("  PLAYER SET:", capturedEnt.name, "| rotation:", capturedRy);
+            playerRotation = capturedRy;
+            var hComp = getComponent(capturedEnt, "Health");
+            maxHealth = (hComp && Number(hComp.max) > 0) ? Number(hComp.max) : 100;
+            playerHealth = maxHealth;
+            playModelAnim(capturedCollider.animCtrl, ["Idle", "Idle_FoldArms_Loop", "Attacking_Idle"], true, 1.0);
+          } else if (hasComponent(capturedEnt, "EnemyAI")) {
+            playModelAnim(capturedCollider.animCtrl, ["Zombie_Walk_Fwd_Loop", "Walk", "Idle"], true, 1.0);
+          } else {
+            playModelAnim(capturedCollider.animCtrl, ["Idle_FoldArms_Loop", "Idle", "Idle_Rail_Loop"], true, 1.0);
           }
         },
         null,
-        function (s, msg) {
-          console.error("  Model FAILED:", capturedEnt.name, msg);
+        function (_s, msg) {
+          console.error("Model FAILED:", capturedEnt.name, msg);
           modelsLoaded++;
         }
       );
     })(root, ent, collider, ry);
 
     meshes.push(collider);
-    console.log("  Collider added:", collider.name);
-    return; // Skip primitive code below
+    return;
   }
 
-  /* ---------- PLAYER / PRIMITIVES ---------- */
+  /* ---------- PLAYER CAPSULE FALLBACK / PRIMITIVES ---------- */
+  var mesh = null;
+  if (ent.type === "player") {
+    mesh = typeof BABYLON.MeshBuilder.CreateCapsule === "function"
+      ? BABYLON.MeshBuilder.CreateCapsule(ent.id || "player", { radius: 0.45, height: 1.8 }, scene)
+      : BABYLON.MeshBuilder.CreateBox(ent.id || "player", { width: 0.9, height: 1.8, depth: 0.9 }, scene);
+  } else if (ent.type === "primitive") {
+    if (ent.primitive === "box") mesh = BABYLON.MeshBuilder.CreateBox(ent.id, {}, scene);
+    else if (ent.primitive === "sphere") mesh = BABYLON.MeshBuilder.CreateSphere(ent.id, {}, scene);
+    else if (ent.primitive === "cylinder") mesh = BABYLON.MeshBuilder.CreateCylinder(ent.id, {}, scene);
+    else if (ent.primitive === "ground") mesh = BABYLON.MeshBuilder.CreateGround(ent.id, { width: 70, height: 70 }, scene);
+  }
 
-var mesh = null;
+  if (!mesh) return;
 
-if (ent.type === "player") {
-  mesh = typeof BABYLON.MeshBuilder.CreateCapsule === "function"
-    ? BABYLON.MeshBuilder.CreateCapsule(ent.id || "player", { radius: 0.45, height: 1.8 }, scene)
-    : BABYLON.MeshBuilder.CreateBox(ent.id || "player", { width: 0.9, height: 1.8, depth: 0.9 }, scene);
-} else if (ent.type === "primitive") {
-
-  if (ent.primitive === "box")
-    mesh = BABYLON.MeshBuilder.CreateBox(ent.id, {}, scene);
-
-  else if (ent.primitive === "sphere")
-    mesh = BABYLON.MeshBuilder.CreateSphere(ent.id, {}, scene);
-
-  else if (ent.primitive === "cylinder")
-    mesh = BABYLON.MeshBuilder.CreateCylinder(ent.id, {}, scene);
-
-  else if (ent.primitive === "ground")
-    mesh = BABYLON.MeshBuilder.CreateGround(ent.id, { width: 60, height: 60 }, scene);
-}
-
-if (!mesh) {
-  console.warn("Unsupported entity type or primitive:", ent.type, ent.primitive);
-  return;
-}
-
-
-  /* ---------- TRANSFORM ---------- */
   if (ent.pos && Array.isArray(ent.pos)) mesh.position.set(Number(ent.pos[0]) || 0, Number(ent.pos[1]) || 0, Number(ent.pos[2]) || 0);
   if (ent.rot && Array.isArray(ent.rot)) mesh.rotation.set(Number(ent.rot[0]) || 0, Number(ent.rot[1]) || 0, Number(ent.rot[2]) || 0);
   if (ent.scale && Array.isArray(ent.scale)) mesh.scaling.set(Number(ent.scale[0]) || 1, Number(ent.scale[1]) || 1, Number(ent.scale[2]) || 1);
@@ -279,6 +493,7 @@ if (!mesh) {
   const isTriggerOnly = (
     hasComponent(ent, "Collectible") ||
     hasComponent(ent, "Goal") ||
+    hasComponent(ent, "Teleport") ||
     hasComponent(ent, "Checkpoint") ||
     hasComponent(ent, "KeyItem") ||
     hasComponent(ent, "DamageZone")
@@ -287,12 +502,42 @@ if (!mesh) {
   mesh.checkCollisions = !isTriggerOnly;
   mesh.components = ent.components || [];
   mesh.entityData = ent;
+  mesh.startPos = mesh.position.clone();
 
-  /* ---------- COLOR ---------- */
-  if (ent.material && ent.material.color) {
+  if (hasComponent(ent, "EnemyAI")) {
+    mesh.enemyHp = 100;
+  }
+
+  if (ent.primitive === "ground") {
+    var gColor = (ent.material && ent.material.color) ? ent.material.color : "#1a2234";
+    mesh.material = createGridGroundMaterial(ent.id || "ground", gColor);
+  } else if (ent.material && ent.material.color) {
     var mat = new BABYLON.StandardMaterial("m_" + ent.id, scene);
-    mat.diffuseColor = BABYLON.Color3.FromHexString(ent.material.color);
+    var col = BABYLON.Color3.FromHexString(ent.material.color);
+    mat.diffuseColor = col;
+    if (hasComponent(ent, "Goal")) {
+      mat.emissiveColor = new BABYLON.Color3(0, 0.45, 0.65);
+    } else if (hasComponent(ent, "Collectible") || hasComponent(ent, "KeyItem")) {
+      mat.emissiveColor = new BABYLON.Color3(0.35, 0.25, 0);
+    } else if (hasComponent(ent, "DamageZone")) {
+      mat.emissiveColor = new BABYLON.Color3(0.45, 0.05, 0.12);
+    } else if (hasComponent(ent, "Checkpoint")) {
+      mat.emissiveColor = new BABYLON.Color3(0, 0.35, 0.22);
+    }
     mesh.material = mat;
+  }
+
+  // Add a tall glowing finish beacon above Goal pads so players see where to go
+  if (hasComponent(ent, "Goal")) {
+    var beacon = BABYLON.MeshBuilder.CreateCylinder(ent.id + "_beacon", { diameter: 0.45, height: 10 }, scene);
+    beacon.position.set(mesh.position.x, mesh.position.y + 5, mesh.position.z);
+    beacon.isPickable = false;
+    beacon.checkCollisions = false;
+    var bMat = new BABYLON.StandardMaterial("bm_" + ent.id, scene);
+    bMat.diffuseColor = new BABYLON.Color3(0, 0.85, 1);
+    bMat.emissiveColor = new BABYLON.Color3(0, 0.85, 1);
+    bMat.alpha = 0.32;
+    beacon.material = bMat;
   }
 
   if (ent.type === "player" || hasComponent(ent, "PlayerController")) {
@@ -302,17 +547,24 @@ if (!mesh) {
     playerEntity = ent;
     spawnPoint = mesh.position.clone();
     playerRotation = (ent.rot && ent.rot[1] != null) ? Number(ent.rot[1]) : 0;
-    console.log("  PLAYER SET:", ent.name);
+    var pHealthComp = getComponent(ent, "Health");
+    maxHealth = (pHealthComp && Number(pHealthComp.max) > 0) ? Number(pHealthComp.max) : 100;
+    playerHealth = maxHealth;
   }
 
   meshes.push(mesh);
 });
 
-console.log("World built - Total meshes:", meshes.length);
+/* ================= COMBAT & DAMAGE ================= */
 
-/* ================= GAME LOOP ================= */
-
-var airTime = 0;
+function showBanner(text, color) {
+  const el = document.getElementById("hudEventBanner");
+  if (!el) return;
+  el.textContent = text;
+  el.style.color = color || "#9fc8ac";
+  el.classList.add("show");
+  eventBannerTimer = 2.0;
+}
 
 function respawnPlayer() {
   if (!playerMesh) return;
@@ -321,16 +573,75 @@ function respawnPlayer() {
   moveSpeed = 0;
   turnSpeed = 0;
   playerSpeed = 0;
+  playerHealth = maxHealth;
   isGrounded = false;
-  airTime = 0;
+  showBanner("Respawned at Checkpoint", "#00d0ff");
 }
 
-scene.onBeforeRenderObservable.add(function () {
+function applyDamage(amount, cooldownSec) {
+  var now = Date.now();
+  var cdMs = ((Number(cooldownSec) > 0) ? Number(cooldownSec) : 0.5) * 1000;
+  if (now - lastDamageAt < cdMs) return;
+  lastDamageAt = now;
+  hitTimer = 0.35;
+  playerHealth = Math.max(0, playerHealth - amount);
+  SFX.hurt();
+  showBanner("-" + amount + " HP!", "#ff385c");
+  if (playerHealth <= 0) {
+    respawnPlayer();
+  }
+}
 
+function triggerAttack() {
+  if (!playerMesh || attackTimer > 0) return;
+  attackTimer = 0.45;
+  SFX.attack();
+  for (var i = meshes.length - 1; i >= 0; i--) {
+    var m = meshes[i];
+    if (!m || m === playerMesh || !hasComponent(m.entityData, "EnemyAI")) continue;
+    var dist = BABYLON.Vector3.Distance(playerMesh.position, m.position);
+    if (dist <= 3.3) {
+      SFX.hitEnemy();
+      m.enemyHp = (m.enemyHp != null ? m.enemyHp : 100) - 50;
+      // Knock enemy back slightly
+      var push = m.position.subtract(playerMesh.position);
+      push.y = 0;
+      if (push.lengthSquared() > 0.001) {
+        push.normalize();
+        m.position.addInPlace(push.scale(1.1));
+      }
+      if (m.enemyHp <= 0) {
+        score += 50;
+        showBanner("Enemy Defeated! +50", "#00ffb2");
+        m.getChildTransformNodes && m.getChildTransformNodes().forEach(function (n) { n.dispose(); });
+        m.dispose();
+        meshes.splice(i, 1);
+      } else {
+        showBanner("Hit Enemy!", "#ffd000");
+      }
+    }
+  }
+}
+
+/* ================= GAME LOOP ================= */
+
+var eventBannerTimer = 0;
+
+scene.onBeforeRenderObservable.add(function () {
   if (!playerMesh || gamePaused) return;
 
   var dt = Math.min(engine.getDeltaTime() / 1000, 0.05);
   if (dt <= 0) return;
+
+  if (attackTimer > 0) attackTimer = Math.max(0, attackTimer - dt);
+  if (hitTimer > 0) hitTimer = Math.max(0, hitTimer - dt);
+  if (eventBannerTimer > 0) {
+    eventBannerTimer = Math.max(0, eventBannerTimer - dt);
+    if (eventBannerTimer === 0) {
+      const el = document.getElementById("hudEventBanner");
+      if (el) el.classList.remove("show");
+    }
+  }
 
   /* ---------- INPUT ---------- */
   var forwardInput = 0;
@@ -370,6 +681,7 @@ scene.onBeforeRenderObservable.add(function () {
   if (isGrounded && keys[" "]) {
     playerVelocity.y = JUMP_FORCE;
     isGrounded = false;
+    SFX.jump();
   }
 
   playerVelocity.y = Math.max(-35, playerVelocity.y - GRAVITY * dt);
@@ -385,7 +697,7 @@ scene.onBeforeRenderObservable.add(function () {
 
   /* ---------- GROUND CHECK ---------- */
   var halfHeight = (playerMesh.ellipsoid && playerMesh.ellipsoid.y) ? playerMesh.ellipsoid.y : 0.9;
-  var ray = new BABYLON.Ray(playerMesh.position, new BABYLON.Vector3(0, -1, 0), halfHeight + 0.15);
+  var ray = new BABYLON.Ray(playerMesh.position, new BABYLON.Vector3(0, -1, 0), halfHeight + 0.18);
   var hit = scene.pickWithRay(ray, function (m) {
     return m !== playerMesh && m.checkCollisions;
   });
@@ -395,15 +707,46 @@ scene.onBeforeRenderObservable.add(function () {
   if (playerVelocity.y <= 0 && (collisionBlockedDown || (hit && hit.hit))) {
     playerVelocity.y = 0;
     isGrounded = true;
-    airTime = 0;
   } else {
     isGrounded = false;
-    airTime += dt;
+  }
+
+  /* ---------- PLAYER ANIMATION STATE & FOOTSTEPS ---------- */
+  var absSpd = Math.abs(moveSpeed);
+  if (isGrounded && absSpd > 0.65 && gameStarted) {
+    stepTimer -= dt;
+    if (stepTimer <= 0) {
+      var surf = "concrete";
+      if (hit && hit.pickedMesh && hasComponent(hit.pickedMesh.entityData, "MovingPlatform")) {
+        surf = "metal";
+      } else if (hit && hit.pickedMesh && hit.pickedMesh.entityData && hit.pickedMesh.entityData.primitive === "ground") {
+        surf = "grass";
+      }
+      playFootstep(surf);
+      stepTimer = absSpd > MAX_SPEED * 0.55 ? 0.27 : 0.40;
+    }
+  } else {
+    stepTimer = 0.05;
+  }
+
+  if (playerMesh.animCtrl) {
+    if (attackTimer > 0) {
+      playModelAnim(playerMesh.animCtrl, ["Sword_Regular_A", "Dagger_Attack", "Punch", "Melee_Hook"], false, 1.3);
+    } else if (hitTimer > 0) {
+      playModelAnim(playerMesh.animCtrl, ["Hit_Knockback", "RecieveHit"], false, 1.1);
+    } else if (!isGrounded) {
+      playModelAnim(playerMesh.animCtrl, ["NinjaJump_Idle_Loop", "Roll", "Jump"], true, 1.0);
+    } else if (absSpd > MAX_SPEED * 0.55) {
+      playModelAnim(playerMesh.animCtrl, ["Run", "Walk_Carry_Loop", "Walk"], true, 1.1);
+    } else if (absSpd > 0.45) {
+      playModelAnim(playerMesh.animCtrl, ["Walk", "Walk_Carry_Loop", "Run"], true, 1.0);
+    } else {
+      playModelAnim(playerMesh.animCtrl, ["Idle", "Idle_FoldArms_Loop", "Attacking_Idle"], true, 1.0);
+    }
   }
 
   /* ---------- FALL DETECTION ---------- */
   if (playerMesh.position.y < -15) {
-    console.log("FELL OFF TRACK - Respawning!");
     respawnPlayer();
   }
 
@@ -413,261 +756,317 @@ scene.onBeforeRenderObservable.add(function () {
   var camZ = playerMesh.position.z - Math.cos(mouseRotationX) * Math.sin(mouseRotationY) * cameraDistance;
 
   camera.position.set(camX, camY, camZ);
-  camera.setTarget(playerMesh.position);
+  camera.setTarget(new BABYLON.Vector3(playerMesh.position.x, playerMesh.position.y + 0.8, playerMesh.position.z));
 
   /* ================= COMPONENT LOGIC ================= */
+  var groundedMesh = (hit && hit.hit) ? hit.pickedMesh : null;
+  var nowMs = Date.now();
+  var bob = Math.sin(nowMs * 0.004) * 0.14;
+
   for (var i = meshes.length - 1; i >= 0; i--) {
     var m = meshes[i];
     if (!m || !m.components || m === playerMesh) continue;
     var ent = m.entityData || {};
 
-    if (hasComponent(ent, "Collectible") && m.intersectsMesh(playerMesh, false)) {
-      console.log("Collected:", m.name || m.id);
-      collectiblesCollected++;
-      m.dispose();
-      meshes.splice(i, 1);
-      continue;
+    if (hasComponent(ent, "Collectible")) {
+      m.rotation.y += 2.2 * dt;
+      if (m.startPos) m.position.y = m.startPos.y + bob;
+      if (m.intersectsMesh(playerMesh, false)) {
+        var colComp = getComponent(ent, "Collectible");
+        var pts = (colComp && Number(colComp.score) > 0) ? Number(colComp.score) : 10;
+        score += pts;
+        collectiblesCollected++;
+        SFX.coin();
+        showBanner("+" + pts + " Coin!", "#ffd000");
+        m.dispose();
+        meshes.splice(i, 1);
+        continue;
+      }
     }
 
     if (hasComponent(ent, "DamageZone") && m.intersectsMesh(playerMesh, false)) {
-      console.log("Hit damage! Respawning...");
-      respawnPlayer();
+      var dmgComp = getComponent(ent, "DamageZone");
+      var dmgAmount = (dmgComp && Number(dmgComp.damage) > 0) ? Number(dmgComp.damage) : 25;
+      var dmgCooldown = (dmgComp && Number(dmgComp.cooldown) > 0) ? Number(dmgComp.cooldown) : 0.5;
+      applyDamage(dmgAmount, dmgCooldown);
     }
 
     if (hasComponent(ent, "Goal") && m.intersectsMesh(playerMesh, false)) {
-      console.log("FINISH LINE!");
       if (!gameWon) {
-  gameWon = true;
-  gamePaused = true;
-  showWinScreen();
-}
+        gameWon = true;
+        gamePaused = true;
+        SFX.win();
+        showWinScreen();
+      }
+    }
+
+    if (hasComponent(ent, "Teleport") && m.intersectsMesh(playerMesh, false) && (nowMs - lastTeleportAt > 1000)) {
+      var teleports = meshes.filter(function (cand) {
+        return cand && cand !== m && hasComponent(cand.entityData, "Teleport");
+      });
+      lastTeleportAt = nowMs;
+      if (teleports.length > 0) {
+        var dest = teleports[0];
+        playerMesh.position.set(dest.position.x, dest.position.y + 1.2, dest.position.z);
+      } else {
+        playerMesh.position.copyFrom(spawnPoint);
+      }
+      playerVelocity.set(0, 0, 0);
+      SFX.teleport();
+      showBanner("Teleported!", "#00d0ff");
     }
 
     if (hasComponent(ent, "MovingPlatform")) {
       if (!m.dir) m.dir = 1;
-      m.position.x += 0.03 * m.dir;
-      if (m.position.x > 5 || m.position.x < -5) m.dir *= -1;
+      var baseX = m.startPos ? m.startPos.x : 0;
+      var deltaX = 3.0 * dt * m.dir;
+      m.position.x += deltaX;
+      if (groundedMesh === m) {
+        playerMesh.position.x += deltaX;
+      }
+      if (m.position.x > baseX + 5) m.dir = -1;
+      else if (m.position.x < baseX - 5) m.dir = 1;
     }
 
-    if (hasComponent(ent, "KeyItem") && m.intersectsMesh(playerMesh, false)) {
-      console.log("Key collected!");
-      hasKey = true;
-      m.dispose();
-      meshes.splice(i, 1);
-      continue;
+    if (hasComponent(ent, "KeyItem")) {
+      m.rotation.y += 1.8 * dt;
+      if (m.startPos) m.position.y = m.startPos.y + bob;
+      if (m.intersectsMesh(playerMesh, false)) {
+        hasKey = true;
+        SFX.key();
+        showBanner("Key Collected! Gate Unlocked", "#ffd000");
+        m.dispose();
+        meshes.splice(i, 1);
+        continue;
+      }
     }
 
-    if (hasComponent(ent, "Door") && hasKey && m.intersectsMesh(playerMesh, false)) {
-      console.log("Door opened!");
-      m.dispose();
-      meshes.splice(i, 1);
-      continue;
+    if (hasComponent(ent, "Door") && m.intersectsMesh(playerMesh, false)) {
+      if (hasKey) {
+        SFX.door();
+        showBanner("Gate Opened!", "#00ffb2");
+        m.dispose();
+        meshes.splice(i, 1);
+        continue;
+      } else {
+        showBanner("Locked! Find the Golden Key first", "#ff9f1c");
+      }
     }
 
     if (hasComponent(ent, "Checkpoint") && m.intersectsMesh(playerMesh, false)) {
-      spawnPoint = playerMesh.position.clone();
-      console.log("Checkpoint saved");
+      if (BABYLON.Vector3.Distance(spawnPoint, playerMesh.position) > 1.5) {
+        spawnPoint = playerMesh.position.clone();
+        SFX.checkpoint();
+        showBanner("Checkpoint Saved!", "#00ffb2");
+      }
     }
 
     if (hasComponent(ent, "EnemyAI")) {
-      var d = playerMesh.position.subtract(m.position).normalize();
-      m.position.addInPlace(d.scale(0.03));
+      var toPlayer = new BABYLON.Vector3(
+        playerMesh.position.x - m.position.x,
+        0,
+        playerMesh.position.z - m.position.z
+      );
+      var distToPlayer = toPlayer.length();
+      if (distToPlayer > 0.4 && distToPlayer < 24) {
+        toPlayer.normalize();
+        m.position.addInPlace(toPlayer.scale(2.4 * dt));
+        m.rotation.y = Math.atan2(toPlayer.x, toPlayer.z);
+        if (m.animCtrl) {
+          playModelAnim(m.animCtrl, ["Zombie_Walk_Fwd_Loop", "Walk", "Run"], true, 1.0);
+        }
+      } else if (m.animCtrl && distToPlayer >= 24) {
+        playModelAnim(m.animCtrl, ["Zombie_Idle_Loop", "Idle"], true, 1.0);
+      }
       if (m.intersectsMesh(playerMesh, false)) {
-        console.log("Enemy hit! Respawning...");
-        respawnPlayer();
+        if (m.animCtrl) playModelAnim(m.animCtrl, ["Zombie_Scratch", "Attack"], true, 1.2);
+        applyDamage(20, 0.75);
       }
     }
   }
 });
 
-/* ================= UI - DEBUG INFO ================= */
+/* ================= HUD & OBJECTIVE UI ================= */
 
 var advancedTexture = BABYLON.GUI.AdvancedDynamicTexture.CreateFullscreenUI("UI");
-var debugText = new BABYLON.GUI.TextBlock();
-debugText.text = "Loading...";
-debugText.color = "white";
-debugText.fontSize = 16;
-debugText.textHorizontalAlignment = BABYLON.GUI.Control.HORIZONTAL_ALIGNMENT_LEFT;
-debugText.textVerticalAlignment = BABYLON.GUI.Control.VERTICAL_ALIGNMENT_TOP;
-debugText.paddingTop = "10px";
-debugText.paddingLeft = "10px"; 
-advancedTexture.addControl(debugText);
 
-// ✅ NEW: Win Screen
+var hudObjectiveEl = document.getElementById("hudObjective");
+if (hudObjectiveEl) {
+  if (DATA.game_type === "racing") {
+    hudObjectiveEl.textContent = "Hit Boost Orbs & cross the Finish Line";
+  } else if (hasKeyInScene && hasGoalInScene) {
+    hudObjectiveEl.textContent = "Find the Key, unlock Gate & reach Goal";
+  } else if (hasEnemyInScene && hasGoalInScene) {
+    hudObjectiveEl.textContent = "Fight enemies & reach the Goal";
+  } else if (hasGoalInScene) {
+    hudObjectiveEl.textContent = "Collect Coins & reach the Goal";
+  } else {
+    hudObjectiveEl.textContent = "Explore the 3D World";
+  }
+}
+
+var hudKeySlot = document.getElementById("hudKeySlot");
+if (hudKeySlot && hasKeyInScene) {
+  hudKeySlot.style.display = "flex";
+}
+
 var winPanel = null;
 
 function showWinScreen() {
   document.exitPointerLock();
-  
+
   var timeTaken = Math.floor((Date.now() - gameStartTime) / 1000);
   var minutes = Math.floor(timeTaken / 60);
   var seconds = timeTaken % 60;
-  
-  // Background overlay
+
   var overlay = new BABYLON.GUI.Rectangle();
   overlay.width = "100%";
   overlay.height = "100%";
   overlay.background = "rgba(0, 0, 0, 0.85)";
   overlay.thickness = 0;
   advancedTexture.addControl(overlay);
-  
-  // Win panel
+
   winPanel = new BABYLON.GUI.Rectangle();
-  winPanel.width = "600px";
-  winPanel.height = "450px";
-  winPanel.cornerRadius = 20;
-  winPanel.background = "linear-gradient(180deg, #0d1d40, #070d22)";
-  winPanel.color = "#1d6bff";
-  winPanel.thickness = 3;
-  winPanel.shadowBlur = 30;
-  winPanel.shadowColor = "rgba(29, 107, 255, 0.5)";
+  winPanel.width = "540px";
+  winPanel.height = "420px";
+  winPanel.cornerRadius = 10;
+  winPanel.background = "#131d19";
+  winPanel.color = "#546c5f";
+  winPanel.thickness = 2;
   advancedTexture.addControl(winPanel);
-  
-  // Stack panel for content
+
   var stackPanel = new BABYLON.GUI.StackPanel();
   stackPanel.width = "100%";
-  stackPanel.paddingTop = "30px";
-  stackPanel.paddingBottom = "30px";
+  stackPanel.paddingTop = "28px";
   winPanel.addControl(stackPanel);
-  
-  // Trophy icon
+
   var trophyText = new BABYLON.GUI.TextBlock();
   trophyText.text = "🏆";
-  trophyText.fontSize = 80;
-  trophyText.height = "100px";
-  trophyText.color = "#ffd000";
+  trophyText.fontSize = 68;
+  trophyText.height = "86px";
   stackPanel.addControl(trophyText);
-  
-  // Title
+
   var titleText = new BABYLON.GUI.TextBlock();
   titleText.text = "VICTORY!";
-  titleText.fontSize = 48;
-  titleText.height = "70px";
-  titleText.color = "#00d0ff";
+  titleText.fontSize = 42;
+  titleText.height = "62px";
+  titleText.color = "#c4b382";
   titleText.fontWeight = "900";
   stackPanel.addControl(titleText);
-  
-  // Subtitle
-  var subtitleText = new BABYLON.GUI.TextBlock();
-  subtitleText.text = "You Won!";
-  subtitleText.fontSize = 20;
-  subtitleText.height = "40px";
-  subtitleText.color = "rgba(255, 255, 255, 0.7)";
-  stackPanel.addControl(subtitleText);
-  
-  // Stats panel
+
   var statsPanel = new BABYLON.GUI.StackPanel();
   statsPanel.width = "400px";
-  statsPanel.height = "120px";
-  statsPanel.paddingTop = "20px";
+  statsPanel.height = "135px";
+  statsPanel.paddingTop = "12px";
   stackPanel.addControl(statsPanel);
-  
-  // Time stat
+
   var timeText = new BABYLON.GUI.TextBlock();
   timeText.text = "⏱️ Time: " + minutes + "m " + seconds + "s";
   timeText.fontSize = 18;
-  timeText.height = "35px";
+  timeText.height = "34px";
   timeText.color = "white";
   statsPanel.addControl(timeText);
-  
-  // Collectibles stat
+
+  var scoreText = new BABYLON.GUI.TextBlock();
+  scoreText.text = "⭐ Score: " + score;
+  scoreText.fontSize = 18;
+  scoreText.height = "34px";
+  scoreText.color = "#ffd000";
+  statsPanel.addControl(scoreText);
+
+  if (window.SCENE_ID && window.CSRF_TOKEN) {
+    fetch("/scene/" + window.SCENE_ID + "/score/", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRFToken": window.CSRF_TOKEN
+      },
+      body: JSON.stringify({ score: score, time_seconds: timeTaken })
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (res) {
+        if (res && res.status === "success") {
+          scoreText.text = "⭐ Score: " + score + " (Rank #" + res.rank + ")";
+        }
+      })
+      .catch(function () {});
+  }
+
   var collectText = new BABYLON.GUI.TextBlock();
   collectText.text = "💰 Collectibles: " + collectiblesCollected + "/" + totalCollectibles;
   collectText.fontSize = 18;
-  collectText.height = "35px";
-  collectText.color = "white";
+  collectText.height = "34px";
+  collectText.color = "#00ffb2";
   statsPanel.addControl(collectText);
-  
-  // Completion
-  var completion = totalCollectibles > 0 ? Math.floor((collectiblesCollected / totalCollectibles) * 100) : 100;
-  var completionText = new BABYLON.GUI.TextBlock();
-  completionText.text = "✅ Completion: " + completion + "%";
-  completionText.fontSize = 18;
-  completionText.height = "35px";
-  completionText.color = "#00ffb2";
-  statsPanel.addControl(completionText);
-  
-  // Buttons panel
+
   var buttonsPanel = new BABYLON.GUI.StackPanel();
   buttonsPanel.isVertical = false;
   buttonsPanel.height = "60px";
-  buttonsPanel.paddingTop = "30px";
+  buttonsPanel.paddingTop = "20px";
   stackPanel.addControl(buttonsPanel);
-  
-  // Play Again button
+
   var playAgainBtn = BABYLON.GUI.Button.CreateSimpleButton("playAgain", "🔄 Play Again");
-  playAgainBtn.width = "200px";
-  playAgainBtn.height = "50px";
-  playAgainBtn.color = "white";
-  playAgainBtn.background = "#1d6bff";
-  playAgainBtn.cornerRadius = 12;
-  playAgainBtn.fontSize = 18;
+  playAgainBtn.width = "190px";
+  playAgainBtn.height = "46px";
+  playAgainBtn.color = "#eaf7ed";
+  playAgainBtn.background = "#355444";
+  playAgainBtn.cornerRadius = 6;
+  playAgainBtn.fontSize = 16;
   playAgainBtn.fontWeight = "700";
-  playAgainBtn.paddingLeft = "10px";
-  playAgainBtn.paddingRight = "10px";
-  playAgainBtn.onPointerClickObservable.add(function() {
-    location.reload();
-  });
-  playAgainBtn.onPointerEnterObservable.add(function() {
-    playAgainBtn.background = "#2d7bff";
-  });
-  playAgainBtn.onPointerOutObservable.add(function() {
-    playAgainBtn.background = "#1d6bff";
-  });
+  playAgainBtn.onPointerClickObservable.add(function () { location.reload(); });
   buttonsPanel.addControl(playAgainBtn);
-  
-  // Spacer
+
   var spacer = new BABYLON.GUI.Rectangle();
   spacer.width = "20px";
   spacer.thickness = 0;
   buttonsPanel.addControl(spacer);
-  
-  // Back to Menu button
-  var menuBtn = BABYLON.GUI.Button.CreateSimpleButton("menu", "🏠 Menu");
-  menuBtn.width = "200px";
-  menuBtn.height = "50px";
-  menuBtn.color = "white";
-  menuBtn.background = "rgba(255, 255, 255, 0.1)";
-  menuBtn.cornerRadius = 12;
-  menuBtn.fontSize = 18;
+
+  var menuBtn = BABYLON.GUI.Button.CreateSimpleButton("menu", "🏠 Dashboard");
+  menuBtn.width = "190px";
+  menuBtn.height = "46px";
+  menuBtn.color = "#b8d7bf";
+  menuBtn.background = "#1b2823";
+  menuBtn.cornerRadius = 6;
+  menuBtn.fontSize = 16;
   menuBtn.fontWeight = "700";
-  menuBtn.paddingLeft = "10px";
-  menuBtn.paddingRight = "10px";
-  menuBtn.onPointerClickObservable.add(function() {
-    // Go back to scene list or dashboard
-    window.location.href = window.location.origin;
-  });
-  menuBtn.onPointerEnterObservable.add(function() {
-    menuBtn.background = "rgba(255, 255, 255, 0.15)";
-  });
-  menuBtn.onPointerOutObservable.add(function() {
-    menuBtn.background = "rgba(255, 255, 255, 0.1)";
-  });
+  menuBtn.onPointerClickObservable.add(function () { window.location.href = window.location.origin; });
   buttonsPanel.addControl(menuBtn);
 }
 
 setInterval(function () {
   if (gameWon) return;
+
+  var hpFillEl = document.getElementById("hudHpFill");
+  var hpTextEl = document.getElementById("hudHpText");
+  var scoreEl = document.getElementById("hudScore");
+  var coinsEl = document.getElementById("hudCoins");
+  var keyEl = document.getElementById("hudKey");
+  var timeEl = document.getElementById("hudTime");
+
   if (!playerMesh) {
-    debugText.text = "Loading player... (" + modelsLoaded + "/" + modelsLoading + ")";
+    if (hpTextEl) hpTextEl.textContent = "LOADING " + modelsLoaded + "/" + modelsLoading;
     return;
   }
 
-  var status = isMouseLocked ? "LOCKED" : "Click to lock";
-  var playerName = playerMesh.name || playerMesh.id || "Player";
-  var pos = playerMesh.position;
-  var speedKmh = Math.round(Math.abs(moveSpeed) * 3.6);
-
-  var timePlayed = Math.floor((Date.now() - gameStartTime) / 1000);
-
-  debugText.text = status + "\nControls:\n  WASD/Arrows: Move | Space: Jump | Shift: Brake\n  Mouse: Look around | Scroll: Zoom (" + cameraDistance.toFixed(1) + ")\n  ESC: Release mouse\n\nPlayer: " + playerName + "\nPosition: " + pos.x.toFixed(1) + ", " + pos.y.toFixed(1) + ", " + pos.z.toFixed(1) + "\nSpeed: " + speedKmh + " km/h\nCollectibles: " + collectiblesCollected + "/" + totalCollectibles + "\nTime: " + timePlayed + "s";
+  var pct = maxHealth > 0 ? Math.max(0, Math.min(100, Math.round((playerHealth / maxHealth) * 100))) : 100;
+  if (hpFillEl) hpFillEl.style.width = pct + "%";
+  if (hpTextEl) hpTextEl.textContent = playerHealth + " / " + maxHealth;
+  if (scoreEl) scoreEl.textContent = String(score).padStart(4, "0");
+  if (coinsEl) coinsEl.textContent = collectiblesCollected + "/" + totalCollectibles;
+  if (keyEl) {
+    keyEl.textContent = hasKey ? "READY" : "NEED";
+    keyEl.className = "hud-slot-v " + (hasKey ? "ok" : "warn");
+  }
+  if (timeEl) {
+    var sec = Math.floor((Date.now() - gameStartTime) / 1000);
+    var mm = String(Math.floor(sec / 60)).padStart(2, "0");
+    var ss = String(sec % 60).padStart(2, "0");
+    timeEl.textContent = mm + ":" + ss;
+  }
 }, 100);
-
 
 /* ================= RUN ================= */
 
-console.log("Game starting...");
 engine.runRenderLoop(function () { scene.render(); });
 window.addEventListener("resize", function () { engine.resize(); });
-console.log("Game initialized!");
-console.log("Click canvas to start!");

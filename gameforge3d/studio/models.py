@@ -59,3 +59,17 @@ class Asset(models.Model):
 
     def __str__(self):
         return self.name
+
+
+class GameScore(models.Model):
+    project = models.ForeignKey(GameProject, on_delete=models.CASCADE, related_name="scores")
+    player_name = models.CharField(max_length=80, default="Player")
+    score = models.IntegerField(default=0)
+    time_seconds = models.IntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-score", "time_seconds", "-created_at"]
+
+    def __str__(self):
+        return f"{self.player_name} - {self.project.title}: {self.score}"

@@ -3,24 +3,25 @@
 <html>
 <head>
   <meta charset="UTF-8">
-  <title>{% block title %}GameForge 3D Studio{% endblock %}</title>
+  <title>{% block title %}GameForge{% endblock %}</title>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="stylesheet" href="{% static 'css/style.css' %}">
 </head>
 <body>
 
   <nav class="nav">
-    <div class="brand">
-      <span class="brand-badge"></span>
-      <span>PlayCraft - 3D</span>
-      <span class="chip">ULTRA</span>
-    </div>
+    <a class="brand" href="{% url 'dashboard' %}">
+      <img src="{% static 'img/icons/sword.png' %}" width="22" height="22" class="pixel-icon" alt="">
+      <span class="arcade-font">GameForge</span>
+    </a>
     <div class="links">
       {% if user.is_authenticated %}
-        <a href="{% url 'dashboard' %}">Dashboard</a>
+        <a href="{% url 'dashboard' %}">My Games</a>
+        <a class="nav-cta" href="{% url 'create_project' %}">+ New Game</a>
         <a href="{% url 'logout' %}">Logout</a>
       {% else %}
         <a href="{% url 'login' %}">Login</a>
+        <a class="nav-cta" href="{% url 'register' %}">Start</a>
       {% endif %}
     </div>
   </nav>

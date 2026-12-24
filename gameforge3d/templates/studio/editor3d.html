@@ -4,351 +4,384 @@
 <head>
 <meta charset="UTF-8">
 <meta name="csrf-token" content="{{ csrf_token }}">
-<title>GameForge 3D Editor</title>
+<title>{{ scene.project.title }} — World Builder</title>
 
 <script src="https://cdn.babylonjs.com/babylon.js"></script>
 <script src="https://cdn.babylonjs.com/loaders/babylonjs.loaders.min.js"></script>
 
 <style>
+@font-face {
+  font-family: "MGS1HUD";
+  src: url("{% static 'fonts/MGS1_HUD.ttf' %}") format("truetype");
+}
+
+*{box-sizing:border-box}
 body{
  margin:0;
- background:#0b1020;
- color:white;
- font-family:Inter,Arial;
+ background:#0a100e;
+ color:#b8d7bf;
+ font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Arial;
  overflow:hidden;
 }
 
-/* ===== TOP BAR ===== */
+.pixel-icon{image-rendering:pixelated;image-rendering:crisp-edges}
+.arcade-font{font-family:"MGS1HUD",ui-monospace,monospace;letter-spacing:.04em}
 
+/* ===== TOP BAR ===== */
 .topbar{
- height:60px;
- background:linear-gradient(90deg,#060e25,#08193c);
+ height:58px;
+ background:#101916;
+ border-bottom:2px solid #374940;
  display:flex;
  justify-content:space-between;
  align-items:center;
- padding:0 18px;
- box-shadow:0 2px 10px rgba(0,0,0,.4);
+ padding:0 16px;
 }
+.brand-row{display:flex;align-items:center;gap:10px}
+.topbar small{color:#73947f;font-size:12px}
 
-.topbar small{opacity:.6}
-
-.top-actions{
- display:flex;
- gap:10px;
-}
-
+.top-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .action-btn{
- background:#141f45;
- border:none;
- color:white;
- padding:8px 14px;
- border-radius:12px;
+ background:#1b2823;
+ border:1px solid #374940;
+ color:#b8d7bf;
+ padding:7px 12px;
+ border-radius:6px;
  cursor:pointer;
+ font-weight:700;
+ font-size:12px;
+ text-decoration:none;
+ transition:.14s ease;
 }
-
-.action-btn.primary{background:#1d6bff}
-.action-btn.play{background:#00d0ff;color:#001}
+.action-btn:hover{background:#253730;border-color:#7da88c}
+.action-btn.primary{background:#2c4438;border-color:#7da88c;color:#eaf7ed}
+.action-btn.play{background:#355444;border-color:#9fc8ac;color:#eaf7ed}
+.action-btn.active-tool{background:#2d4539;border-color:#c4b382;color:#d7edd9}
 
 /* ===== LAYOUT ===== */
-
-.layout{
- display:flex;
- height:calc(100vh - 60px);
-}
-
-/* ===== PANELS ===== */
+.layout{display:flex;height:calc(100vh - 58px)}
 
 .panel{
- width:300px;
- background:linear-gradient(180deg,#0c1430,#070e22);
- padding:14px;
+ width:286px;
+ background:linear-gradient(180deg,#121c18,#0c1310);
+ border-right:2px solid #374940;
+ padding:13px;
  overflow:auto;
 }
-
 .panel.right{
- border-left:1px solid rgba(255,255,255,.08);
+ border-right:none;
+ border-left:2px solid #374940;
 }
 
 .canvas-wrap{
  flex:1;
- background:#2b2f40;
+ background:#0e1714;
  display:flex;
  justify-content:center;
  align-items:center;
+ position:relative;
 }
+#renderCanvas{width:100%;height:100%;outline:none}
 
-#renderCanvas{
- width:100%;
- height:100%;
+.canvas-hint{
+ position:absolute;
+ left:14px;
+ bottom:14px;
+ padding:6px 11px;
+ border-radius:6px;
+ background:rgba(16,25,22,.88);
+ border:1px solid #374940;
+ color:#7da88c;
+ font-size:12px;
+ pointer-events:none;
 }
-
-/* ===== LEFT ===== */
 
 .section-title{
- font-weight:700;
- margin:6px 0 10px;
- opacity:.9;
+ font-weight:800;
+ font-size:12px;
+ text-transform:uppercase;
+ letter-spacing:.06em;
+ color:#c4b382;
+ margin:4px 0 9px;
+ display:flex;
+ align-items:center;
+ gap:7px;
 }
 
+.tool-grid{
+ display:grid;
+ grid-template-columns:1fr 1fr;
+ gap:7px;
+ margin-bottom:10px;
+}
 .tool{
- background:#141f45;
- padding:12px;
- border-radius:14px;
- margin-bottom:8px;
+ background:#17231e;
+ border:1px solid #374940;
+ padding:8px 9px;
+ border-radius:6px;
  cursor:pointer;
  display:flex;
  align-items:center;
- gap:8px;
-}
-
-.tool:hover{background:#1f2d6b}
-
-.input{
- width:100%;
- padding:10px;
- border-radius:12px;
- background:#060b1c;
- color:white;
- border:1px solid rgba(255,255,255,.12);
- margin-bottom:10px;
-}
-
-.tip{
+ gap:6px;
  font-size:12px;
- opacity:.6;
- margin-top:6px;
+ font-weight:600;
+ color:#b8d7bf;
+ transition:.14s ease;
 }
+.tool:hover{background:#22332c;border-color:#7da88c}
 
-/* ===== RIGHT ===== */
-
-.search{
+.input, .search, .field{
  width:100%;
- padding:10px;
- border-radius:14px;
- background:#060b1c;
- border:1px solid rgba(255,255,255,.12);
- color:white;
+ padding:8px 9px;
+ border-radius:6px;
+ background:#0a100e;
+ color:#d7edd9;
+ border:1px solid #374940;
+ font-size:12px;
 }
+.input{margin-bottom:8px}
+.search{margin-bottom:8px}
+.field{margin-bottom:6px}
+
+.xyz-row{
+ display:grid;
+ grid-template-columns:1fr 1fr 1fr;
+ gap:6px;
+ margin-bottom:8px;
+}
+.xyz-row .field{margin-bottom:0;text-align:center;padding:6px 4px}
+.xyz-label{font-size:11px;color:#73947f;font-weight:700;margin:4px 0 4px}
 
 .item{
- background:#111b3c;
- padding:12px;
- border-radius:14px;
- margin-bottom:8px;
+ background:#15201c;
+ border:1px solid #2b3a33;
+ padding:8px 10px;
+ border-radius:6px;
+ margin-bottom:6px;
  cursor:pointer;
+ transition:.12s ease;
 }
+.item:hover{background:#1e2d27;border-color:#546c5f}
+.item.active{background:#2b4136;border-color:#c4b382;color:#eaf7ed}
 
-.item:hover{background:#1c2a6b}
-.item.active{background:#1d6bff}
-
-.sub{
- font-size:12px;
- opacity:.6;
-}
+.sub{font-size:11px;color:#7da88c;opacity:.85;margin-top:2px}
 
 .btn{
- background:#1d6bff;
- border:none;
- padding:8px 14px;
- border-radius:12px;
- color:white;
+ background:#23332c;
+ border:1px solid #546c5f;
+ padding:8px 12px;
+ border-radius:6px;
+ color:#d7edd9;
  cursor:pointer;
+ font-weight:700;
+ font-size:12px;
+ transition:.14s ease;
 }
+.btn:hover{background:#2e443a;border-color:#7da88c}
+.btn.red{background:#4f2326;border-color:#a84a4f;color:#f8d7da}
+.btn.cyan{background:#355444;border-color:#7da88c;color:#eaf7ed}
 
-.btn.red{background:#ff385c}
-
-.field{
- width:100%;
- padding:9px;
- border-radius:12px;
- background:#060b1c;
- border:1px solid rgba(255,255,255,.12);
- color:white;
- margin-bottom:8px;
-}
-
-.sep{
- height:1px;
- background:rgba(255,255,255,.08);
- margin:14px 0;
-}
-
-/* ===== COLOR PICKER ===== */
+.sep{height:1px;background:#2b3a33;margin:11px 0}
 
 #colorPicker{
-  width:100%;
-  height:42px;
-  padding:4px;
-  border-radius:14px;
-  border:1px solid rgba(255,255,255,0.15);
-  background:#060b1c;
-  cursor:pointer;
-  box-shadow:
-    inset 0 0 6px rgba(0,0,0,.6),
-    0 0 6px rgba(29,107,255,.15);
+ width:100%;
+ height:34px;
+ padding:2px;
+ border-radius:6px;
+ border:1px solid #374940;
+ background:#0a100e;
+ cursor:pointer;
+ margin-bottom:8px;
 }
 
-/* remove default ugly border in chrome */
-#colorPicker::-webkit-color-swatch-wrapper{
-  padding:4px;
-  border-radius:12px;
+.toast-host{
+ position:fixed;
+ right:18px;
+ bottom:18px;
+ display:flex;
+ flex-direction:column;
+ gap:8px;
+ z-index:9999;
+ pointer-events:none;
 }
-
-#colorPicker::-webkit-color-swatch{
-  border:none;
-  border-radius:10px;
+.editor-toast{
+ background:#16221d;
+ border:2px solid #546c5f;
+ border-left:4px solid #7da88c;
+ color:#d7edd9;
+ padding:9px 13px;
+ border-radius:6px;
+ font-size:12px;
+ font-weight:600;
+ box-shadow:0 10px 26px rgba(0,0,0,.5);
 }
-
-/* Apply color button glow */
-
-.btn{
-  transition:.2s ease;
-}
-
-.btn:hover{
-  transform:translateY(-1px);
-  box-shadow:0 6px 18px rgba(29,107,255,.35);
-}
+.editor-toast.error{border-left-color:#c45c62}
+.editor-toast.success{border-left-color:#9fc8ac}
 </style>
-
 </head>
 
 <body>
 
-<!-- TOP BAR (same) -->
-
 <div class="topbar">
-  <div>
-    <b>{{ scene.project.title }} → {{ scene.name }}</b><br>
-    <small>GameForge Studio • 3D No-Code Editor • Gizmo W/E/R</small>
+  <div class="brand-row">
+    <img src="{% static 'img/icons/sword.png' %}" width="26" height="26" class="pixel-icon" alt="">
+    <div>
+      <b>{{ scene.project.title }}</b> <span style="color:#7da88c;">• {{ scene.name }}</span><br>
+      <small>Click any object in 3D to move, color, or give it superpowers</small>
+    </div>
   </div>
 
   <div class="top-actions">
-    <button class="action-btn">W-Forward</button>
-    <button class="action-btn">S-Backward</button>
-    <button class="action-btn">A-Left</button>
-    <button class="action-btn">D-Right</button>
-    <button class="action-btn primary" onclick="GF.save()">💾 Save</button>
-    <a class="action-btn play" href="{% url 'play3d' scene.id %}">▶ Play</a>
+    <a class="action-btn" href="{% url 'project_detail' scene.project.id %}">← Back</a>
+    <button id="gizmoMoveBtn" class="action-btn active-tool" onclick="GF.setGizmoMode('move')">Move (W)</button>
+    <button id="gizmoRotBtn" class="action-btn" onclick="GF.setGizmoMode('rotate')">Rotate (E)</button>
+    <button id="gizmoScaleBtn" class="action-btn" onclick="GF.setGizmoMode('scale')">Resize (R)</button>
+    <button class="action-btn" onclick="GF.focusSelected()">Center (F)</button>
+    <button class="action-btn primary" onclick="GF.save()">💾 Save Game</button>
+    <a class="action-btn play" href="{% url 'play3d' scene.id %}">▶ Play Now</a>
   </div>
 </div>
 
 <div class="layout">
 
-<!-- LEFT PANEL (same) -->
+<!-- LEFT PANEL: ADD GAME PIECES & MODELS -->
 <div class="panel">
-  <div class="section-title">🧩 Object Library</div>
+  <div class="section-title">
+    <img src="{% static 'img/icons/potion_gold.png' %}" width="18" height="18" class="pixel-icon" alt="">
+    <span>Quick Game Pieces</span>
+  </div>
 
-  <input id="objectNameInput" class="input" placeholder="Enter object name (optional)">
+  <input id="objectNameInput" class="input" placeholder="Custom name (optional)">
 
-  <div class="tool" onclick="GF.addPrimitive('box')">⬛ Box</div>
-  <div class="tool" onclick="GF.addPrimitive('sphere')">⚪ Sphere</div>
-  <div class="tool" onclick="GF.addPrimitive('cylinder')">🧱 Cylinder</div>
-  <div class="tool" onclick="GF.addPrimitive('ground')">🌍 Ground</div>
+  <div class="tool-grid">
+    <div class="tool" onclick="GF.addPreset('coin')">🪙 Gold Coin</div>
+    <div class="tool" onclick="GF.addPreset('lava')">🔥 Lava Trap</div>
+    <div class="tool" onclick="GF.addPreset('bridge')">🌉 Bridge</div>
+    <div class="tool" onclick="GF.addPreset('checkpoint')">🚩 Save Flag</div>
+    <div class="tool" onclick="GF.addPreset('portal')">🌀 Portal</div>
+    <div class="tool" onclick="GF.addPreset('goal')">🏆 Finish Goal</div>
+  </div>
+
+  <div class="section-title">🧱 Basic Shapes</div>
+  <div class="tool-grid">
+    <div class="tool" onclick="GF.addPrimitive('box')">⬛ Block</div>
+    <div class="tool" onclick="GF.addPrimitive('sphere')">⚪ Ball</div>
+    <div class="tool" onclick="GF.addPrimitive('cylinder')">🛢 Pillar</div>
+    <div class="tool" onclick="GF.addPrimitive('ground')">🌍 Floor</div>
+  </div>
 
   <div class="sep"></div>
 
-  <div class="section-title">📦 GLB Models</div>
+  <div class="section-title">
+    <img src="{% static 'img/icons/wand.png' %}" width="18" height="18" class="pixel-icon" alt="">
+    <span>Characters &amp; 3D Props</span>
+  </div>
 
   <select id="assetModel" class="input">
-  {% for a in assets %}
-    {% if a.asset_type == "model_glb" %}
-      <option value="{{ a.file }}">{{ a.name }}</option>
+    <optgroup label="Starter 3D Library">
+      {% for sm in starter_models %}
+        <option value="{{ sm.file }}" data-scale="{{ sm.scale }}">{{ sm.label }}</option>
+      {% endfor %}
+    </optgroup>
+    {% if assets %}
+    <optgroup label="Project Uploads">
+      {% for a in assets %}
+        {% if a.asset_type == "model_glb" %}
+          <option value="{{ a.file }}" data-scale="1">{{ a.name }}</option>
+        {% endif %}
+      {% endfor %}
+    </optgroup>
     {% endif %}
-  {% endfor %}
   </select>
 
-  <button class="btn" onclick="GF.addModel()">＋ Add Model</button>
+  <button class="btn cyan" style="width:100%;" onclick="GF.addModel()">＋ Add to World</button>
+
+  <div class="sep"></div>
+
+  <div class="section-title">⚙ Game Feel</div>
+  <div class="xyz-row">
+    <div>
+      <div class="xyz-label">Gravity</div>
+      <input id="settingGravity" type="number" step="0.5" class="field" oninput="GF.updateSettings()">
+    </div>
+    <div>
+      <div class="xyz-label">Speed</div>
+      <input id="settingSpeed" type="number" step="0.5" class="field" oninput="GF.updateSettings()">
+    </div>
+    <div>
+      <div class="xyz-label">Jump</div>
+      <input id="settingJump" type="number" step="0.5" class="field" oninput="GF.updateSettings()">
+    </div>
+  </div>
+  <div class="xyz-label">Camera Turn Sensitivity</div>
+  <input id="settingMouseSens" type="number" step="0.0002" class="field" oninput="GF.updateSettings()">
 </div>
 
-<!-- CENTER -->
+<!-- CENTER 3D VIEWPORT -->
 <div class="canvas-wrap">
   <canvas id="renderCanvas"></canvas>
+  <div class="canvas-hint">Drag background to orbit • Scroll to zoom • Click an object to edit • Ctrl+S to Save</div>
 </div>
 
-<!-- RIGHT -->
+<!-- RIGHT PANEL: WORLD ITEMS & BEHAVIORS -->
 <div class="panel right">
 
-<div class="section-title">🌲 Hierarchy</div>
-<input class="search" placeholder="Search entities...">
-<div id="hierarchyBox" style="margin-top:10px;"></div>
+  <div class="section-title">🗺 Things in World</div>
+  <input id="hierarchySearch" class="search" placeholder="Find an object..." oninput="GF.filterHierarchy()">
+  <div id="hierarchyBox" style="max-height:175px;overflow:auto;"></div>
 
-<div class="sep"></div>
+  <div class="sep"></div>
 
-<div class="section-title">🎯 Selected</div>
-<div id="selectedInfo" class="sub">None</div>
+  <div class="section-title">🎯 Selected Object</div>
+  <div id="selectedInfo" style="font-weight:700;font-size:13px;color:#c4b382;">Nothing selected</div>
 
-<div style="margin-top:10px;display:flex;gap:8px;">
-  <button class="btn" onclick="GF.duplicate()">Duplicate</button>
-  <button class="btn red" onclick="GF.deleteSelected()">Delete</button>
-</div>
+  <div style="margin-top:8px;display:flex;gap:8px;">
+    <button class="btn" style="flex:1;" onclick="GF.duplicate()">Duplicate</button>
+    <button class="btn red" style="flex:1;" onclick="GF.deleteSelected()">Delete</button>
+  </div>
 
-<div class="sep"></div>
+  <div class="sep"></div>
 
-<div class="section-title">⚙ Inspector</div>
+  <div class="section-title">📐 Position &amp; Size</div>
+  <div class="xyz-label">Position (X / Y / Z)</div>
+  <div class="xyz-row">
+    <input id="px" class="field" title="X">
+    <input id="py" class="field" title="Y">
+    <input id="pz" class="field" title="Z">
+  </div>
+  <div class="xyz-label">Rotation (X / Y / Z)</div>
+  <div class="xyz-row">
+    <input id="rx" class="field" title="Rot X">
+    <input id="ry" class="field" title="Rot Y">
+    <input id="rz" class="field" title="Rot Z">
+  </div>
+  <div class="xyz-label">Scale (X / Y / Z)</div>
+  <div class="xyz-row">
+    <input id="sx" class="field" title="Scale X">
+    <input id="sy" class="field" title="Scale Y">
+    <input id="sz" class="field" title="Scale Z">
+  </div>
+  <button class="btn" style="width:100%;margin-bottom:10px;" onclick="GF.applyTransform()">Apply Position &amp; Size</button>
 
-<b>Position</b>
-<input id="px" class="field">
-<input id="py" class="field">
-<input id="pz" class="field">
+  <div class="xyz-label">🎨 Paint Color</div>
+  <div style="display:flex;gap:8px;align-items:center;">
+    <input type="color" id="colorPicker" value="#7da88c" style="flex:1;margin:0;">
+    <button class="btn" onclick="GF.applyColor()">Paint</button>
+  </div>
 
-<b>Rotation</b>
-<input id="rx" class="field">
-<input id="ry" class="field">
-<input id="rz" class="field">
+  <div class="sep"></div>
 
-<b>Scale</b>
-<input id="sx" class="field">
-<input id="sy" class="field">
-<input id="sz" class="field">
-
-<button class="btn" onclick="GF.applyTransform()">Apply</button><br>
-<br>
-
-<b>🎨 Color</b>
-
-<input 
-  type="color" 
-  id="colorPicker" 
-  class="field" 
-  value="#ffffff"
->
-
-<button class="btn" onclick="GF.applyColor()">
-  Apply Color
-</button>
-
-<div class="sep"></div>
-
-
-
-<!-- ================= COMPONENTS UPDATED ================= -->
-
-<div class="section-title">🧩 Components</div>
-
-<div id="componentBox">
-
-  <div class="item">PlayerController</div>
-  <div class="item">Health</div>
-  <div class="item">Collectible</div>
-  <div class="item">DamageZone</div>
-  <div class="item">Goal</div>
-  <div class="item">Teleport</div>
-  <div class="item">EnemyAI</div>
-  <div class="item">MovingPlatform</div>
-  <div class="item">Checkpoint</div>
-  <div class="item">Door</div>
-  <div class="item">KeyItem</div>
-  <div class="item">StaticCollider</div>
-  <div class="item">Renderer</div>
-
-</div>
-
-<!-- ===================================================== -->
+  <div class="section-title">
+    <img src="{% static 'img/icons/potion_red.png' %}" width="18" height="18" class="pixel-icon" alt="">
+    <span>Make It Do Something</span>
+  </div>
+  <div id="componentBox"></div>
 
 </div>
 
 </div>
+
+<div id="toastHost" class="toast-host"></div>
 
 {{ scene.scene_data|json_script:"scene-data" }}
 

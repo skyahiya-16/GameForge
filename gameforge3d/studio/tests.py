@@ -11,7 +11,7 @@ from django.test import Client, RequestFactory, TestCase, override_settings
 from django.urls import reverse
 from PIL import Image
 
-from .models import Asset, GameProject, GameScene
+from .models import Asset, GameProject, GameScene, GameScore
 from .template_3d_engine import get_3d_template
 
 
@@ -239,3 +239,71 @@ class Phase1CoreAndSecurityTests(TestCase):
         self.assertIn("text/css", res_css["Content-Type"])
         css_bytes = b"".join(res_css.streaming_content)
         self.assertIn(b".muted{color:var(--muted);}", css_bytes)
+
+    def test_create_scene_and_editor_controls_rendering(self):
+        self.client.force_login(self.owner)
+        create_url = reverse("create_scene", args=[self.project.id])
+
+        # GET must be rejected
+        self.assertEqual(self.client.get(create_url).status_code, 405)
+
+        # POST creates a new scene and redirects to editor3d
+        res = self.client.post(create_url, {"name": "Level 2"})
+        self.assertEqual(res.status_code, 302)
+        new_scene = GameScene.objects.get(project=self.project, name="Level 2")
+        self.assertRedirects(res, reverse("editor3d", args=[new_scene.id]))
+
+        # Non-owner cannot create scene
+        self.client.force_login(self.other_user)
+        self.assertEqual(self.client.post(create_url, {"name": "Hack"}).status_code, 404)
+
+        # Editor page includes world settings and gizmo mode buttons
+        self.client.force_login(self.owner)
+        editor_res = self.client.get(reverse("editor3d", args=[new_scene.id]))
+        self.assertEqual(editor_res.status_code, 200)
+        self.assertContains(editor_res, 'id="gizmoMoveBtn"')
+        self.assertContains(editor_res, 'id="settingGravity"')
+        self.assertContains(editor_res, 'id="hierarchySearch"')
+        self.assertContains(editor_res, "assets3d/Mannequin_UAL2.glb")
+        self.assertContains(editor_res, "assets3d/Mannequin_F.glb")
+
+    def test_all_templates_include_player_and_goal(self):
+        for ptype in ("3d_sandbox", "3d_fps", "3d_racing", "3d_obby"):
+            tpl = get_3d_template(ptype)
+            types = [e.get("type") for e in tpl["entities"]]
+            comps = [c.get("type") for e in tpl["entities"] for c in e.get("components", [])]
+            self.assertIn("player", types)
+            self.assertIn("Goal", comps)
+
+    def test_submit_score_and_dashboard_arcade_cabinet(self):
+        self.client.force_login(self.owner)
+        score_url = reverse("submit_score", args=[self.scene.id])
+
+        # Non-owner cannot submit score on unpublished project
+        self.client.force_login(self.other_user)
+        self.assertEqual(
+            self.client.post(
+                score_url,
+                data=json.dumps({"score": 120, "time_seconds": 15}),
+                content_type="application/json",
+            ).status_code,
+            404,
+        )
+
+        # Owner submits valid score
+        self.client.force_login(self.owner)
+        res = self.client.post(
+            score_url,
+            data=json.dumps({"score": 120, "time_seconds": 15}),
+            content_type="application/json",
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json()["rank"], 1)
+        self.assertEqual(GameScore.objects.count(), 1)
+
+        # Dashboard renders clean header and High Scores panel
+        dash = self.client.get(reverse("dashboard"))
+        self.assertEqual(dash.status_code, 200)
+        self.assertContains(dash, "Your 3D Worlds")
+        self.assertContains(dash, "HIGH SCORES")
+        self.assertContains(dash, "120 PTS")
