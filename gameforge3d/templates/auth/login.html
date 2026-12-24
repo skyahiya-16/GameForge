@@ -1,10 +1,14 @@
 {% extends "base.html" %}
-{% block title %}Login{% endblock %}
+{% load static %}
+{% block title %}Login — GameForge{% endblock %}
 {% block content %}
 
-<div class="card" style="max-width:440px;margin:auto;">
-  <h2>Login</h2>
-  <div class="muted">Welcome back to GameForge Studio.</div>
+<div class="card" style="max-width:440px;margin:24px auto;">
+  <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px;">
+    <img src="{% static 'img/icons/sword.png' %}" width="28" height="28" class="pixel-icon" alt="">
+    <h2 class="arcade-font" style="margin:0;">LOGIN</h2>
+  </div>
+  <div class="muted">Sign in to build and play your 3D worlds.</div>
 
   <form method="POST" style="margin-top:16px;">
     {% csrf_token %}
@@ -14,9 +18,9 @@
     <label>Password</label>
     <input class="input" type="password" name="password" required>
 
-    <div style="margin-top:18px;display:flex;gap:12px;flex-wrap:wrap;">
-      <button class="btn">Login</button>
-      <a href="{% url 'register' %}" class="btn gray">Register</a>
+    <div style="margin-top:18px;display:flex;gap:10px;flex-wrap:wrap;">
+      <button class="btn">Enter Studio</button>
+      <a href="{% url 'register' %}" class="btn gray">Create Account</a>
     </div>
   </form>
 </div>

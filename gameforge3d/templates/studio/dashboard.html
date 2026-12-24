@@ -1,44 +1,153 @@
 {% extends "base.html" %}
+{% load static %}
 {% block content %}
-<div style="display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;">
-  <div>
-    <h1>🚀 Your 3D Projects</h1>
-    <div class="muted">Create, edit & publish 3D games with no-code tools.</div>
-  </div>
-  <a class="btn cyan" href="{% url 'create_project' %}">➕ New Project</a>
-</div>
 
-<div class="grid" style="margin-top:18px;">
-  {% for p in projects %}
-  <div class="card">
-    <div style="display:flex;justify-content:space-between;gap:12px;">
-      <div>
-        <h2 style="margin-bottom:4px;">{{ p.title }}</h2>
-        <div class="small">{{ p.get_project_type_display }}</div>
+<!-- HERO SECTION -->
+<section class="arcade-hero">
+  <h1 class="arcade-title arcade-font">Build &amp; Play 3D Games.</h1>
+  <p class="arcade-sub">
+    Create 3D adventures, zombie arenas, obby courses, and racing tracks right in your browser—with real characters, sound effects, and high scores.
+  </p>
+
+  <div class="hero-stage">
+    <div class="hero-hud-row">
+      <div style="display:flex;align-items:center;gap:6px;">
+        <img src="{% static 'img/icons/potion_red.png' %}" width="20" height="20" class="pixel-icon" alt="HP">
+        <span class="arcade-font" style="color:var(--sage-bright);">3D STUDIO READY</span>
       </div>
-      {% if p.is_published %}
-        <span class="chip">🌐 Published</span>
-      {% else %}
-        <span class="chip">🛠 Draft</span>
-      {% endif %}
+      <div class="arcade-font" style="color:var(--brass);">★ {{ projects|length }} WORLD{{ projects|length|pluralize:"S" }}</div>
     </div>
 
-    <div class="sep"></div>
-
-    <div class="muted">{{ p.description|default:"No description" }}</div>
-
-    <div style="margin-top:16px;display:flex;gap:10px;flex-wrap:wrap;">
-      <a class="btn" href="{% url 'project_detail' p.id %}">Open Studio</a>
-      {% if p.is_published %}
-        <a class="btn cyan" href="{% url 'play_public' p.slug %}" target="_blank">Public Play</a>
-      {% endif %}
+    <div class="hero-sprites">
+      <div class="sprite-badge">
+        <img src="{% static 'img/icons/sword.png' %}" width="38" height="38" class="pixel-icon" alt="3D Combat">
+        <span>3D Combat</span>
+      </div>
+      <div class="sprite-badge">
+        <img src="{% static 'img/icons/bow.png' %}" width="38" height="38" class="pixel-icon" alt="Zombie Arena">
+        <span>Zombie Arena</span>
+      </div>
+      <div class="sprite-badge">
+        <img src="{% static 'img/icons/potion_gold.png' %}" width="38" height="38" class="pixel-icon" alt="3D Racing">
+        <span>3D Racing</span>
+      </div>
+      <div class="sprite-badge">
+        <img src="{% static 'img/icons/wand.png' %}" width="38" height="38" class="pixel-icon" alt="Obby Courses">
+        <span>Obby &amp; Portals</span>
+      </div>
     </div>
   </div>
-  {% empty %}
-  <div class="card">
-    <h2>No Projects</h2>
-    <p class="muted">Create your first 3D game.</p>
+
+  <a class="press-start-bar arcade-font" href="{% url 'create_project' %}">
+    <span>+ PRESS START — NEW 3D GAME</span>
+    <span class="blink-cursor"></span>
+  </a>
+</section>
+
+<!-- 3D GAME POWER-UPS -->
+<section>
+  <div class="section-head">
+    <h2 class="arcade-font">3D Game Features</h2>
+    <div class="muted">Everything you need to build and play—zero coding required.</div>
   </div>
-  {% endfor %}
-</div>
+
+  <div class="power-grid">
+    <div class="power-card sage">
+      <img src="{% static 'img/icons/sword.png' %}" width="44" height="44" class="pixel-icon" alt="3D Characters">
+      <h3>Animated 3D Worlds</h3>
+      <p>Drop in animated heroes, zombies, cars, keys, lava traps, and moving bridges in one click.</p>
+    </div>
+
+    <div class="power-card brass">
+      <img src="{% static 'img/icons/wand.png' %}" width="44" height="44" class="pixel-icon" alt="Sound and Physics">
+      <h3>Footsteps &amp; Combat SFX</h3>
+      <p>Built-in PSX footsteps, melee combat, jump/coin sounds, checkpoints, and custom speed.</p>
+    </div>
+
+    <div class="power-card crimson">
+      <img src="{% static 'img/icons/potion_red.png' %}" width="44" height="44" class="pixel-icon" alt="Share and Scores">
+      <h3>Share &amp; High Scores</h3>
+      <p>Publish your 3D game with a link so friends can play and compete on the leaderboard.</p>
+    </div>
+  </div>
+</section>
+
+<!-- YOUR 3D WORLDS -->
+<section style="margin-top:34px;">
+  <div class="terminal-header">
+    <div>
+      <h2 class="arcade-font" style="margin-bottom:4px;">Your 3D Worlds</h2>
+      <div class="muted">Pick a world to play or customize it in the 3D Builder.</div>
+    </div>
+    <a class="btn cyan" href="{% url 'create_project' %}">+ New 3D Game</a>
+  </div>
+
+  <div class="grid">
+    {% for p in projects %}
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;">
+        <div>
+          <h2 style="margin-bottom:6px;">{{ p.title }}</h2>
+          <span class="chip">{{ p.get_project_type_display }}</span>
+        </div>
+        {% if p.is_published %}
+          <span class="chip success">Live</span>
+        {% else %}
+          <span class="chip warn">Draft</span>
+        {% endif %}
+      </div>
+
+      <div class="sep"></div>
+
+      <div class="muted" style="min-height:36px;">{{ p.description|default:"Playable 3D world ready to customize." }}</div>
+
+      <div style="margin-top:16px;display:flex;gap:8px;flex-wrap:wrap;">
+        {% with first_scene=p.scenes.first %}
+          {% if first_scene %}
+            <a class="btn cyan" href="{% url 'play3d' first_scene.id %}" target="_blank">▶ Play</a>
+            <a class="btn" href="{% url 'editor3d' first_scene.id %}">Edit World</a>
+          {% endif %}
+        {% endwith %}
+        <a class="btn gray" href="{% url 'project_detail' p.id %}">Manage</a>
+        {% if p.is_published %}
+          <a class="btn gray" href="{% url 'play_public' p.slug %}" target="_blank">Share</a>
+        {% endif %}
+      </div>
+    </div>
+    {% empty %}
+    <div class="card" style="text-align:center;padding:30px;">
+      <h2>No Worlds Yet</h2>
+      <p class="muted">Create your first playable 3D game in seconds.</p>
+      <a class="btn cyan" href="{% url 'create_project' %}">+ New 3D Game</a>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+
+<!-- HIGH SCORES -->
+<section class="cabinet">
+  <div class="cabinet-top">
+    <div class="cabinet-title arcade-font">HIGH SCORES</div>
+    <span class="chip arcade-font">{{ high_scores|length }} RECORD{{ high_scores|length|pluralize:"S" }}</span>
+  </div>
+
+  <table class="score-table">
+    <tbody>
+      {% for hs in high_scores %}
+      <tr>
+        <td class="score-rank">{{ forloop.counter }}</td>
+        <td><b>{{ hs.player_name }}</b> <span class="muted">• {{ hs.project.title }}</span></td>
+        <td class="score-pts">{{ hs.score }} PTS <span class="muted" style="font-weight:400;">({{ hs.time_seconds }}s)</span></td>
+      </tr>
+      {% empty %}
+      <tr>
+        <td class="score-rank">1</td>
+        <td class="muted">Beat any 3D world to record the first high score.</td>
+        <td class="score-pts">0 PTS</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+
 {% endblock %}

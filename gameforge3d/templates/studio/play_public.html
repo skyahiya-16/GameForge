@@ -1,15 +1,36 @@
 {% extends "base.html" %}
+{% load static %}
 {% block content %}
-<div class="card">
-  <h2>Public Play: {{ project.title }}</h2>
-  <div class="muted">Published game</div>
+<div class="card" style="max-width:720px;margin:auto;text-align:center;">
+  <span class="chip success">PUBLISHED GAME</span>
+  <h1 style="margin-top:12px;">{{ project.title }}</h1>
+  <div class="muted">{{ project.description|default:"Collect coins, dodge hazards, and reach the Goal." }}</div>
 
-  <div style="margin-top:14px;">
+  <div style="margin-top:20px;">
     {% if scene %}
-      <a class="btn cyan" href="{% url 'play3d' scene.id %}" target="_blank">▶ Play 3D</a>
+      <a class="btn cyan arcade-font" style="padding:12px 24px;font-size:15px;" href="{% url 'play3d' scene.id %}" target="_blank">▶ PRESS START</a>
     {% else %}
       <p class="muted">This published project does not have any playable scenes yet.</p>
     {% endif %}
   </div>
 </div>
+
+{% if top_scores %}
+<section class="cabinet" style="max-width:720px;margin:24px auto 0;">
+  <div class="cabinet-top">
+    <div class="cabinet-title arcade-font">TOP PLAYERS</div>
+  </div>
+  <table class="score-table">
+    <tbody>
+      {% for hs in top_scores %}
+      <tr>
+        <td class="score-rank">{{ forloop.counter }}</td>
+        <td><b>{{ hs.player_name }}</b></td>
+        <td class="score-pts">{{ hs.score }} PTS ({{ hs.time_seconds }}s)</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
 {% endblock %}

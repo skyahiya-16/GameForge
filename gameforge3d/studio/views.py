@@ -12,7 +12,7 @@ from django.contrib.auth.models import User
 from django.contrib import messages
 from PIL import Image, UnidentifiedImageError
 
-from .models import GameProject, GameScene, Asset, PROJECT_TYPES, ASSET_TYPES
+from .models import GameProject, GameScene, Asset, GameScore, PROJECT_TYPES, ASSET_TYPES
 from .template_3d_engine import get_3d_template
 
 MAX_GLB_SIZE_BYTES = 50 * 1024 * 1024
@@ -88,7 +88,12 @@ def logout_view(request):
 @login_required
 def dashboard(request):
     projects = GameProject.objects.filter(owner=request.user).order_by("-created_at")
-    return render(request, "studio/dashboard.html", {"projects": projects})
+    high_scores = GameScore.objects.select_related("project").order_by("-score", "time_seconds")[:5]
+    return render(
+        request,
+        "studio/dashboard.html",
+        {"projects": projects, "high_scores": high_scores},
+    )
 
 
 # -------------------------
@@ -246,14 +251,45 @@ def toggle_publish(request, project_id):
     return redirect("project_detail", pk=project.id)
 
 
+@login_required
+@require_POST
+def create_scene(request, project_id):
+    project = get_object_or_404(GameProject, id=project_id, owner=request.user)
+    raw_name = (request.POST.get("name") or "").strip()
+    scene_name = raw_name[:120] if raw_name else f"Scene{project.scenes.count() + 1}"
+    scene = GameScene.objects.create(
+        project=project,
+        name=scene_name,
+        scene_data=get_3d_template(project.project_type),
+    )
+    messages.success(request, f"Scene '{scene.name}' created")
+    return redirect("editor3d", scene_id=scene.id)
+
+
 # -------------------------
 # EDITOR
 # -------------------------
+STARTER_MODELS = [
+    {"label": "Animated Hero (Character)", "file": "assets3d/Character_Animated.glb", "scale": 1},
+    {"label": "Mannequin UAL2 (43 Anims)", "file": "assets3d/Mannequin_UAL2.glb", "scale": 1},
+    {"label": "Female Mannequin (UAL2)", "file": "assets3d/Mannequin_F.glb", "scale": 1},
+    {"label": "Zombie Enemy", "file": "assets3d/Zombie.glb", "scale": 1},
+    {"label": "Sports Car", "file": "assets3d/Car.glb", "scale": 0.05},
+    {"label": "Motorcycle", "file": "assets3d/Motorcycle.glb", "scale": 0.05},
+    {"label": "Golden Key", "file": "assets3d/Key.glb", "scale": 1},
+    {"label": "Rock Prop", "file": "assets3d/Rock.glb", "scale": 1},
+]
+
+
 @login_required
 def editor3d(request, scene_id):
     scene = get_object_or_404(GameScene, id=scene_id, project__owner=request.user)
     assets = scene.project.assets.all().order_by("-id")
-    return render(request, "studio/editor3d.html", {"scene": scene, "assets": assets})
+    return render(
+        request,
+        "studio/editor3d.html",
+        {"scene": scene, "assets": assets, "starter_models": STARTER_MODELS},
+    )
 
 
 @login_required
@@ -297,7 +333,40 @@ def play3d(request, scene_id):
 def play_public(request, slug):
     project = get_object_or_404(GameProject, slug=slug, is_published=True)
     scene = project.scenes.order_by("id").first()
-    return render(request, "studio/play_public.html", {"scene": scene, "project": project})
+    top_scores = project.scores.order_by("-score", "time_seconds")[:5]
+    return render(request, "studio/play_public.html", {"scene": scene, "project": project, "top_scores": top_scores})
+
+
+@require_POST
+def submit_score(request, scene_id):
+    scene = get_object_or_404(GameScene, id=scene_id)
+    if not scene.project.is_published:
+        if not request.user.is_authenticated or scene.project.owner != request.user:
+            raise Http404("Scene not found")
+
+    try:
+        payload = json.loads(request.body.decode("utf-8"))
+        if not isinstance(payload, dict):
+            return JsonResponse({"status": "failed", "error": "Invalid JSON object."}, status=400)
+        score_val = max(0, int(payload.get("score", 0)))
+        time_val = max(0, int(payload.get("time_seconds", 0)))
+    except (json.JSONDecodeError, UnicodeDecodeError, TypeError, ValueError):
+        return JsonResponse({"status": "failed", "error": "Invalid score payload."}, status=400)
+
+    if request.user.is_authenticated:
+        player_name = request.user.username[:80]
+    else:
+        raw_name = str(payload.get("player_name") or "").strip()
+        player_name = raw_name[:80] if raw_name else "Arcade Guest"
+
+    entry = GameScore.objects.create(
+        project=scene.project,
+        player_name=player_name,
+        score=score_val,
+        time_seconds=time_val,
+    )
+    rank = GameScore.objects.filter(project=scene.project, score__gt=entry.score).count() + 1
+    return JsonResponse({"status": "success", "rank": rank})
 
 
 @login_required
