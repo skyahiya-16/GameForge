@@ -16,7 +16,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY gameforge3d/ .
 
-RUN python manage.py collectstatic --noinput
+RUN DJANGO_DEBUG=False DJANGO_SECRET_KEY=temporary-build-key-only python manage.py collectstatic --noinput
 
 EXPOSE 8000
 
